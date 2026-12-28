@@ -431,16 +431,34 @@ function ExerciseChoice({
   const [value, setValue] = useState(name);
   const [typed, setTyped] = useState(false);
   const field = useRef<HTMLInputElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
+    const modal = dialog.current;
+    modal?.showModal();
     field.current?.select();
-    field.current?.closest("form")?.scrollIntoView({ block: "nearest" });
+    return () => modal?.close();
   }, []);
+  function apply() {
+    if (value.trim()) save(exactName(value) ??
+      aliases.find(a => a.label === fold(value))?.name ?? value.trim());
+  }
   const query = typed ? fold(value) : "";
   const options = catalog.filter((e) =>
     [e.name, ...e.aliases].some((s) => fold(s).includes(query)) ||
       aliases.some(a => a.name === e.name && a.label.includes(query)),
   );
   return (
+    <dialog
+      ref={dialog}
+      className="choiceDialog"
+      aria-label={name ? "Изменить упражнение" : "Добавить упражнение"}
+      onCancel={(e) => { e.preventDefault(); close(); }}
+      onClick={(e) => {
+        if (e.target !== e.currentTarget) return;
+        const r = e.currentTarget.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
+      }}
+    >
     <form
       className="exerciseChoice"
       onKeyDown={(e) => {
@@ -448,8 +466,7 @@ function ExerciseChoice({
       }}
       onSubmit={(e) => {
         e.preventDefault();
-        if (value.trim()) save(exactName(value) ??
-          aliases.find(a => a.label === fold(value))?.name ?? value.trim());
+        apply();
       }}
     >
       <h3>{name ? "Изменить упражнение" : "Добавить упражнение"}</h3>
@@ -478,18 +495,13 @@ function ExerciseChoice({
           </button>
         ))}
         {!options.length && (
-          <small>Нажми «Готово», чтобы использовать своё название.</small>
+          <button type="button" onClick={apply} disabled={!value.trim()}>
+            Использовать «{value.trim()}»
+          </button>
         )}
       </div>
-      <div className="row">
-        <button type="button" className="secondary" onClick={close}>
-          Отмена
-        </button>
-        <button type="submit" className="primary" disabled={!value.trim()}>
-          Готово
-        </button>
-      </div>
     </form>
+    </dialog>
   );
 }
 function DurationFields({ time, onChange }: { time: string[]; onChange: (time: string[]) => void }) {

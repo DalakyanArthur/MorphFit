@@ -1351,6 +1351,26 @@ nav,
   gap: 12px;
   scroll-margin-block: 16px;
 }
+.choiceDialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(370px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 18px;
+  background: #28282a;
+  color: #f8f8f8;
+  border: 1px solid #ffffff30;
+  border-radius: var(--radius-card);
+  box-shadow: 0 16px 48px #0009, 0 0 0 1px #0005;
+  overflow: auto;
+}
+.choiceDialog::backdrop {
+  background: #0009;
+}
+.choiceDialog .exerciseChoice {
+  margin: 0;
+}
 .exerciseChoice input {
   background: #323234;
   padding: 12px;
