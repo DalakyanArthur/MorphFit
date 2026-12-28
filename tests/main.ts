@@ -220,7 +220,7 @@ test("Сокращения раскрываются до разбиения фр
   );
   assert.equal(tidySpeech("Жим гант. 20 кг"), "Жим гант 20 кг");
 });
-test("Неоднозначное сокращение уточняется после перепроверки только спорного фрагмента", async (t) => {
+test("Неоднозначное сокращение сохраняется в карточке после запроса модели", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "morph-short-"));
   t.after(() => rmSync(root, { recursive: true }));
   writeFileSync(join(root, ".env"), "GIGACHAT_CREDENTIALS=test-only");
@@ -256,12 +256,13 @@ test("Неоднозначное сокращение уточняется по�
   const result = await client.parse(
     "Тяга верх. блок 35 кг 3 по 10. Жим гант. 20 кг 2 по 8",
   );
-  assert.deepEqual(sent, Array(2).fill("Жим гант 20 кг 2 по 8"));
+  assert.equal(sent.length,1); assert.match(sent[0],/Тяга.*Жим гант/);
   assert.deepEqual(
     result.exercises.map((e) => e.name),
-    ["Тяга верхнего блока"],
+    ["Тяга верхнего блока", "Жим гант"],
   );
-  assert.match(result.message, /В каком положении/);
+  assert.equal(result.message, "");
+  assert.equal(result.exercises[1].sets.length, 2);
 });
 test("Команда добавления и явно названное число подходов после повторов", async () => {
   const client = giga("unused", async () => {
@@ -713,7 +714,7 @@ test("Свободная диктовка с тремя числами дохо�
       });
     calls++;
     const sent = JSON.parse(String(init?.body));
-    assert.equal(JSON.parse(sent.messages[1].content).fragments.length, 2);
+    assert.equal(JSON.parse(sent.messages[1].content).fragments.length, 1);
     const value = {
       id: 0,
       question: "",
@@ -732,14 +733,7 @@ test("Свободная диктовка с тремя числами дохо�
         {
           message: {
             content: JSON.stringify({
-              fragments: [
-                value,
-                {
-                  id: 1,
-                  question: "Сколько подходов в жиме и какой вес?",
-                  exercises: [],
-                },
-              ],
+              fragments: [{...value,question:"Сколько подходов в жиме и какой вес?"}],
             }),
           },
         },
@@ -809,59 +803,27 @@ test("После двух некорректных ответов остаютс
   assert.equal(d.exercises[0].sets[0].kg, 60);
   assert.match(d.message, /Часть записи/);
 });
-test("В сеть уходят только спорные фрагменты, повторяется только ошибочный, порядок сохраняется", async (t) => {
-  const root = mkdtempSync(join(tmpdir(), "morph-test-"));
-  t.after(() => rmSync(root, { recursive: true }));
-  writeFileSync(join(root, ".env"), "GIGACHAT_CREDENTIALS=test-only");
-  const sent: string[][] = [];
-  const client = giga(root, async (url, init) => {
-    if (String(url).includes("oauth"))
-      return Response.json({
-        access_token: "token",
-        expires_at: Date.now() + 3600000,
-      });
-    const body = JSON.parse(String(init?.body));
-    const payload = JSON.parse(body.messages[1].content);
-    sent.push(payload.fragments.map((f: any) => f.text));
-    const fragments = payload.fragments
-      .map(({ id, text }: any) => ({
-        id,
-        question: "",
-        exercises: [
-          {
-            catalogId: 0,
-            name: id === 1 ? "Выходы на кольцах" : "Прогулка фермера",
-            evidence: text,
-            note: "",
-            sets: [
-              {
-                kg: id === 1 ? -1 : sent.length === 1 ? 90 : 60,
-                reps: id === 1 ? 7 : 5,
-                count: id === 1 ? 2 : 1,
-              },
-            ],
-          },
-        ],
-      }))
-      .reverse();
-    return Response.json({
-      choices: [{ message: { content: JSON.stringify({ fragments }) } }],
-    });
+test("Модель меняет локальный ID и сохраняет свои заметки в тексте и голосе", async t => {
+  const root = mkdtempSync(join(tmpdir(),"morph-priority-"));
+  t.after(()=>rmSync(root,{recursive:true}));
+  writeFileSync(join(root,".env"),"GIGACHAT_CREDENTIALS=test-only");
+  const source = "Жим лёжа 60 кг 3 по 8. Последний подход тяжело";
+  const sent:any[]=[];
+  const client=giga(root,async(url,init)=>{
+    if(String(url).includes("oauth"))return Response.json({access_token:"test",expires_at:Date.now()+3600000});
+    const body=JSON.parse(JSON.parse(String(init?.body)).messages[1].content);
+    sent.push(body);
+    const row={catalogId:5,name:"Жим лёжа",note:"тяжело",evidence:body.fragments[0].text,sets:[{kg:60,reps:8,count:3}]};
+    return Response.json({choices:[{message:{content:JSON.stringify({fragments:[{id:0,question:"",exercises:[row]}]})}}]});
   });
-  const d = await client.parse(
-    "Тренировка спина. Подтягивания 8 7 6, выходы на кольцах 2 по 7. Жим лёжа 60 кг 3 по 8. Последний подход тяжело. Прогулка фермера с тем же весом 5 раз.",
-  );
-  assert.deepEqual(sent, [
-    ["выходы на кольцах 2 по 7", "Прогулка фермера 60 кг 5 раз"],
-    ["Прогулка фермера 60 кг 5 раз"],
-  ]);
-  assert.deepEqual(
-    d.exercises.map((e) => e.sets.length),
-    [3, 2, 3, 1],
-  );
-  assert.match(d.exercises[2].note, /тяжело/);
-  assert.equal(d.metrics?.requests, 2);
-  assert.equal(d.metrics?.local, 2);
+  for (const voice of [false,true]) {
+    const d=await client.parse(source,undefined,voice);
+    assert.equal(d.exercises[0].name,"Жим гантелей лёжа");
+    assert.equal(d.exercises[0].note,"тяжело");
+    assert.equal(d.metrics?.requests,1);
+    assert.equal(sent.at(-1).draft[0][0],"Жим лёжа");
+    assert.ok(sent.at(-1).catalog.some(([id]:number[])=>id===5));
+  }
 });
 const dictatedSeries = "Разгибание ног — 25 кг на 10 повторений, 30 кг на 11 повторений, 35 кг на 9 повторений. Последний подход — тяжело жим лёжа. 30 кг на 10 повторений, 40 кг на 10 повторений, 45 кг на 6 повторений, 45 кг на 5 повторений. Тяга верхнего блока: 20 кг на 10, 30 кг на 10, 45 кг на 8, 40 кг на 10.";
 test("Диктовка: границы серий и заметка не зависят от точек", async () => {
@@ -880,7 +842,7 @@ test("Диктовка: границы серий и заметка не зав�
       [[[25,10],[30,11],[35,9]],[[30,10],[40,10],[45,6],[45,5]],[[20,10],[30,10],[45,8],[40,10]]]);
   }
 });
-test("Голос проверяется целиком одним запросом, уверенный текст остаётся локальным", async (t) => {
+test("Голос и текст проверяются целиком одним запросом каждый", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "morph-review-"));
   t.after(() => rmSync(root, {recursive:true}));
   writeFileSync(join(root, ".env"), "GIGACHAT_CREDENTIALS=test-only");
@@ -894,7 +856,7 @@ test("Голос проверяется целиком одним запросо
     })}}]});
   });
   await client.parse(dictatedSeries);
-  assert.equal(sent.length,0);
+  assert.equal(sent.shift().source,"text");
   const result = await client.parse(dictatedSeries,undefined,true);
   assert.equal(sent.length,1);
   assert.equal(sent[0].voiceReview,true);
@@ -905,13 +867,13 @@ test("Голос проверяется целиком одним запросо
   assert.equal(result.mode,"GigaChat");
   assert.equal(result.exercises.length,3);
 });
-test("Проверка ответа переносит ретроспективную заметку перед названием к прошлой серии",()=>{
+test("Сервер сохраняет выбранную моделью привязку заметки",()=>{
   const a="Приседания 80 кг 3 по 8", b="Жим лёжа 60 кг 3 по 10", note="Последний подход — тяжело";
   const rows=checkAnswer({title:"",question:"",exercises:[
     {name:"Приседания",note:"",sets:Array(3).fill({kg:80,reps:8}),evidence:a},
     {name:"Жим лёжа",note,sets:Array(3).fill({kg:60,reps:10}),evidence:note+" "+b}
   ]},a+". "+note+" "+b,[],true,true).exercises;
-  assert.deepEqual(rows.map(e=>e.note),[note,""]);
+  assert.deepEqual(rows.map(e=>e.note),["",note]);
 });
 
 test("Голос: модель объясняет свободную фразу, подмена чисел не затирает локальные подходы", async (t) => {
@@ -938,15 +900,31 @@ test("Голос: модель объясняет свободную фразу,
   assert.equal(fallback.metrics?.requests,1);
 });
 
-test("При недоступности модели остаются обе локальные части", async () => {
+test("Без модели сохраняются и подходы вне справочника", async () => {
   const d = await giga("unused", async () => {
     throw Error("offline");
   }).parse("Жим лёжа 60 кг 3 по 8 и тяга на кольцах 5 раз. Подтягивания 8 7 6");
   assert.deepEqual(
     d.exercises.map((e) => e.name),
-    ["Жим лёжа", "Подтягивания"],
+    ["Жим лёжа", "Тяга на кольцах", "Подтягивания"],
   );
-  assert.match(d.message, /Часть записи/);
+  assert.equal(d.message, "");
+});
+test("Вес в одну руку и число подходов после повторений", () => {
+  const [row] = localParse("Жим гантелей в наклоне 12 кг в одну руку — 15 повторений по 4 подхода");
+  assert.equal(row.name, "Жим гантелей на наклонной скамье");
+  assert.deepEqual(row.sets.map(s => [s.kg,s.reps]), Array(4).fill([12,15]));
+});
+test("Ошибочный ID не удаляет данные и не создаёт синоним", () => {
+  for (const name of ["Протяжка на кольцах", ""]) {
+    const evidence = (name + " 12 кг 8 повторений").trim();
+    const result = checkAnswer({title:"", question:"", exercises:[
+      {name, evidence, catalogId:99999, sets:[{kg:12,reps:8}], note:""},
+    ]}, evidence, [], true, true);
+    assert.equal(result.exercises[0].name, name);
+    assert.equal(result.exercises[0].suggestedAlias, undefined);
+    assert.equal(result.exercises[0].sets[0].reps, 8);
+  }
 });
 test("Повторный разбор указывает точный фрагмент с пропущенным повтором", async () => {
   const d = await giga("unused", async () => {
@@ -1193,27 +1171,13 @@ test("Выбор GigaChat в одном запросе сохраняет кан
     const { fragments } = JSON.parse(body.messages[1].content);
     assert.equal(fragments.length, 1);
     const [one] = fragments;
-    assert.doesNotMatch(body.messages[1].content, /Присед|Молотки/);
-    const choice = one.exerciseSuggestions.find(
-      (c: { name: string }) => c.name === "Тяга верхнего блока",
-    );
-    const data = {
-      fragments: [
-        {
-          id: one.id,
-          question: "",
-          exercises: [
-            {
-              catalogId: choice.id,
-              name: one.text.split(" 35")[0],
-              note: "",
-              sets: [{ kg: 35, reps: 12, count: 3 }],
-              evidence: one.text,
-            },
-          ],
-        },
-      ],
-    };
+    const [first,middle,last]=one.text.split(". ");
+    const choice=JSON.parse(body.messages[1].content).catalog.find(([,n]:[number,string])=>n==="Тяга верхнего блока");
+    const data={fragments:[{id:0,question:"",exercises:[
+      {catalogId:0,name:"Присед",note:"",sets:[{kg:80,reps:6,count:2}],evidence:first},
+      {catalogId:choice[0],name:middle.split(" 35")[0],note:"",sets:[{kg:35,reps:12,count:3}],evidence:middle},
+      {catalogId:0,name:"Молотки",note:"",sets:[{kg:10,reps:9,count:3}],evidence:last}
+    ]}]};
     return Response.json({
       choices: [{ message: { content: JSON.stringify(data) } }],
     });
@@ -1236,7 +1200,7 @@ test("Выбор GigaChat в одном запросе сохраняет кан
     "Присед 80 кг 2 по 6. Потянул верх. блок 35 кг 3 по 12. Молотки 10 кг 3 по 9",
   );
   assert.equal(calls, 2);
-  assert.deepEqual(short.exercises, draft.exercises);
+  assert.deepEqual(short.exercises.map(e=>[e.name,e.sets]), draft.exercises.map(e=>[e.name,e.sets]));
   assert.throws(
     () =>
       checkAnswer(
@@ -1534,7 +1498,7 @@ test("GigaChat может сопоставить разговорное назв
     const body=JSON.parse(JSON.parse(String(init?.body)).messages[1].content);
     seen=body.catalog.some(([id,n]:[number,string])=>id===21&&n==="Сведение рук в тренажёре")&&body.fragments.length===1;
     const content=JSON.stringify({fragments:[{id:body.fragments[0].id,question:"",exercises:[{
-      name,catalogId:21,evidence:body.fragments[0].text,note:"",sets:[{kg:20,reps:10,count:3}]
+      name:"Присед",catalogId:0,evidence:body.fragments[0].text.split(". ")[0],note:"",sets:[{kg:60,reps:6,count:2}]},{name,catalogId:21,evidence:body.fragments[0].text.split(". ")[1],note:"",sets:[{kg:20,reps:10,count:3}]
     }]}]});
     return Response.json({choices:[{message:{content}}]});
   });
@@ -1582,4 +1546,16 @@ test("Демо: независимые базы, записи, синонимы,
     db.close();return owner;
   });
   assert.notEqual(owners[0],owners[1]);
+});
+test("Команда без названия продолжает последнюю серию", async () => {
+  const d = await giga("unused").parse("Тяга вертикального блока — 35 кг 4 по 10. Тяга горизонтального блока 35 кг, 4 по 10. Приседания в Смите 60 кг, 3 подхода. По 8 повторений. Добавь четвёртый подход на 6 повторений.");
+  assert.equal(d.message, "");
+  assert.equal(d.exercises.length, 3);
+  assert.deepEqual(d.exercises[2].sets.map(s=>[s.kg,s.reps]), [[60,8],[60,8],[60,8],[60,6]]);
+});
+test("Без названия остаётся нагрузка", async () => {
+  const d = await giga("unused").parse("12 кг 3 по 8");
+  assert.equal(d.message, "");
+  assert.equal(d.exercises[0].name, "");
+  assert.equal(d.exercises[0].sets.length, 3);
 });
