@@ -49,7 +49,7 @@ body {
   /* A modal dialog is in the top layer, outside the frame's transform. */
   #root,
   .source dialog:modal {
-    transform: scale(tan(atan2(100dvh - 24px, 874px)));
+    transform: scale(var(--frame-scale, 1));
   }
   body {
     grid-template-rows: 100%;

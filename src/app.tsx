@@ -2097,5 +2097,12 @@ function App() {
   );
 }
 const root = document.getElementById("root")!;
+// Keep the frame and top-layer source dialog at the same positive scale.
+function fitFrame() {
+  const scale = Math.min(1, Math.max(1, window.innerHeight - 24) / 874);
+  document.documentElement.style.setProperty("--frame-scale", String(scale));
+}
+fitFrame();
+window.addEventListener("resize", fitFrame);
 enableMouseGestures(root);
 createRoot(root).render(<App />);
