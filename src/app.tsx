@@ -131,7 +131,10 @@ async function api<T>(
   method?: string,
 ): Promise<T> {
   const binary = body instanceof ArrayBuffer;
-  const headers: Record<string, string> = { "x-morph": "1" };
+  const headers: Record<string, string> = {
+    "x-morph": "1",
+    "x-morph-offset": String(new Date().getTimezoneOffset()),
+  };
   if (body !== undefined)
     headers["Content-Type"] = binary
       ? "application/octet-stream"
