@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { catalog } from "../src/catalog";
-import { finishedWorkout, today } from "../src/domain";
+import { finishedWorkoutFor, today } from "../src/domain";
 import { shift } from "../src/progress";
 
 type Movement = [id: number, kg: number | null, step: number, reps: number];
@@ -38,6 +38,7 @@ const plans: [string, Movement[]][] = [
 ];
 
 export function seedDemo(db: DatabaseSync, end = today()) {
+  const finishedWorkout = finishedWorkoutFor(() => end);
   db.exec(
     "CREATE TABLE IF NOT EXISTS demo_seed (id INTEGER PRIMARY KEY, anchor TEXT)",
   );

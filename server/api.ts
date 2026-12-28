@@ -11,7 +11,7 @@ import { z } from "zod";
 import {
   audioSeconds,
   workoutSchema,
-  finishedWorkout,
+  finishedWorkoutFor,
   forHistory,
   workoutProblem,
   stats,
@@ -23,6 +23,15 @@ import { identities } from "./identity";
 import { analysis } from "./analysis";
 import { periods } from "../src/progress";
 import { today } from "../src/domain";
+
+// Use the server clock in the browser's local offset, including near midnight.
+function diaryDay(req: import("fastify").FastifyRequest) {
+  const raw = req.headers["x-morph-offset"];
+  if (typeof raw !== "string" || !/^-?\d{1,3}$/.test(raw)) return today();
+  const offset = Number(raw);
+  if (offset < -840 || offset > 720) return today();
+  return new Date(Date.now() - offset * 60000).toISOString().slice(0, 10);
+}
 
 function speech(root: string) {
   const python =
@@ -154,9 +163,9 @@ export function createApp(root: string, port = 4318) {
       async (app) => {
         if (db === demo) {
           let seeded = false;
-          app.addHook("onRequest", async () => {
+          app.addHook("onRequest", async (req) => {
             if (!seeded) {
-              seedDemo(db);
+              seedDemo(db, diaryDay(req));
               seeded = true;
             }
           });
@@ -284,14 +293,14 @@ export function createApp(root: string, port = 4318) {
         );
         const selection = z.object({ period: z.enum(periods) }).strict();
         app.get("/api/analysis", async (req) =>
-          report(selection.parse(req.query).period, today(), false),
+          report(selection.parse(req.query).period, diaryDay(req), false),
         );
         app.post("/api/analysis", async (req) =>
-          report(selection.parse(req.body).period, today(), true),
+          report(selection.parse(req.body).period, diaryDay(req), true),
         );
         app.post("/api/workouts", async (req, reply) => {
           const id = z.uuid().parse(req.headers["idempotency-key"]);
-          const checked = finishedWorkout.safeParse(req.body);
+          const checked = finishedWorkoutFor(() => diaryDay(req)).safeParse(req.body);
           if (!checked.success) {
             const problem = workoutProblem(checked.error);
             return reply
