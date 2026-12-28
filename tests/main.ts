@@ -863,6 +863,81 @@ test("В сеть уходят только спорные фрагменты, �
   assert.equal(d.metrics?.requests, 2);
   assert.equal(d.metrics?.local, 2);
 });
+const dictatedSeries = "Разгибание ног — 25 кг на 10 повторений, 30 кг на 11 повторений, 35 кг на 9 повторений. Последний подход — тяжело жим лёжа. 30 кг на 10 повторений, 40 кг на 10 повторений, 45 кг на 6 повторений, 45 кг на 5 повторений. Тяга верхнего блока: 20 кг на 10, 30 кг на 10, 45 кг на 8, 40 кг на 10.";
+test("Диктовка: границы серий и заметка не зависят от точек", async () => {
+  const client = giga("unused", async () => { throw Error("offline"); });
+  for (const sentence of [dictatedSeries, dictatedSeries.replaceAll(".", ""),
+    dictatedSeries.replace("тяжело жим", "тяжело. Жим"),
+    "Присед 60 кг 3 по 10 повторений, " + dictatedSeries]) {
+    const result = await client.parse(sentence, undefined, true);
+    const [legs, bench, pull] = result.exercises.slice(-3);
+    assert.equal(result.message, "");
+    assert.equal(legs.name, "Разгибание ног в тренажёре");
+    assert.equal(legs.note, "Последний подход — тяжело");
+    assert.equal(bench.name, "Жим лёжа");
+    assert.equal(bench.note, "");
+    assert.deepEqual([legs,bench,pull].map(e=>e.sets.map(s=>[s.kg,s.reps])),
+      [[[25,10],[30,11],[35,9]],[[30,10],[40,10],[45,6],[45,5]],[[20,10],[30,10],[45,8],[40,10]]]);
+  }
+});
+test("Голос проверяется целиком одним запросом, уверенный текст остаётся локальным", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "morph-review-"));
+  t.after(() => rmSync(root, {recursive:true}));
+  writeFileSync(join(root, ".env"), "GIGACHAT_CREDENTIALS=test-only");
+  const sent: any[] = [];
+  const client = giga(root,async (url,init)=>{
+    if(String(url).includes("oauth")) return Response.json({access_token:"test",expires_at:Date.now()+60000});
+    const body = JSON.parse(String(init?.body));
+    sent.push(JSON.parse(body.messages[1].content));
+    return Response.json({choices:[{message:{content:JSON.stringify({
+      fragments:[{id:0,question:"",exercises:[]}]
+    })}}]});
+  });
+  await client.parse(dictatedSeries);
+  assert.equal(sent.length,0);
+  const result = await client.parse(dictatedSeries,undefined,true);
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].voiceReview,true);
+  assert.equal(sent[0].fragments.length,1);
+  assert.equal(sent[0].draft.length,3);
+  assert.equal(sent[0].draft[0][2],"Последний подход — тяжело");
+  assert.match(sent[0].fragments[0].text,/25 кг.*тяжело.*жим.*Тяга верхнего/);
+  assert.equal(result.mode,"GigaChat");
+  assert.equal(result.exercises.length,3);
+});
+test("Проверка ответа переносит ретроспективную заметку перед названием к прошлой серии",()=>{
+  const a="Приседания 80 кг 3 по 8", b="Жим лёжа 60 кг 3 по 10", note="Последний подход — тяжело";
+  const rows=checkAnswer({title:"",question:"",exercises:[
+    {name:"Приседания",note:"",sets:Array(3).fill({kg:80,reps:8}),evidence:a},
+    {name:"Жим лёжа",note,sets:Array(3).fill({kg:60,reps:10}),evidence:note+" "+b}
+  ]},a+". "+note+" "+b,[],true,true).exercises;
+  assert.deepEqual(rows.map(e=>e.note),[note,""]);
+});
+
+test("Голос: модель объясняет свободную фразу, подмена чисел не затирает локальные подходы", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "morph-voice-"));
+  t.after(() => rmSync(root, {recursive:true}));
+  writeFileSync(join(root, ".env"), "GIGACHAT_CREDENTIALS=test-only");
+  const client = giga(root,async (url,init)=>{
+    if(String(url).includes("oauth")) return Response.json({access_token:"test",expires_at:Date.now()+3600000});
+    const { fragments } = JSON.parse(JSON.parse(String(init?.body)).messages[1].content);
+    const evidence = fragments[0].text;
+    const free = evidence.includes("фермера");
+    const row = {catalogId:0, name:free?"Прогулка фермера":"Жим лёжа",note:free?"далось нелегко":"",
+      sets:[{kg:free?40:95,reps:8,count:1}],evidence};
+    return Response.json({choices:[{message:{content:JSON.stringify({
+      fragments:[{id:0,question:"",exercises:[row]}]
+    })}}]});
+  });
+  const result = await client.parse("Прогулка фермера 40 кг 8 раз далось нелегко",undefined,true);
+  assert.equal(result.mode,"GigaChat");
+  assert.equal(result.exercises[0].note,"далось нелегко");
+  const fallback = await client.parse("Жим лёжа 60 кг 3 по 8",undefined,true);
+  assert.equal(fallback.mode,"Локальный разбор");
+  assert.deepEqual(fallback.exercises[0].sets.map(s=>s.kg),[60,60,60]);
+  assert.equal(fallback.metrics?.requests,1);
+});
+
 test("При недоступности модели остаются обе локальные части", async () => {
   const d = await giga("unused", async () => {
     throw Error("offline");
