@@ -58,8 +58,8 @@ export function forHistory(w: Workout): Stored {
     })),
   };
 }
-export const finishedWorkout = workoutSchema.superRefine((w, ctx) => {
-  if (w.day > today())
+export const finishedWorkoutFor = (currentDay: () => string) => workoutSchema.superRefine((w, ctx) => {
+  if (w.day > currentDay())
     ctx.addIssue({
       code: "custom",
       path: ["day"],
@@ -176,6 +176,7 @@ export const today = () => {
     .toISOString()
     .slice(0, 10);
 };
+export const finishedWorkout = finishedWorkoutFor(today);
 const splitPress = (s: string) =>
   s.replace(/(^|[^а-яё])(жим)л[её]жа(?![а-яё])/gi, "$1$2 лёжа");
 export const canon = (s: string) =>
@@ -423,6 +424,8 @@ export function localParse(raw: string): Exercise[] {
       "$2x$1",
     )
     .replace(/кг[.,]\s*(?=\d)/gi, "кг ")
+    // After an explicit weight, "3 на 8" is shorthand for three sets of eight.
+    .replace(/кг\s*(\d+)\s+(?:подход(?:а|ов)?\s+)?на\s+(\d+)(?!\d|\s*кг)/gi, "кг $1x$2")
     .replace(
       /(\d+)\s*подход(?:а|ов)?[ ,]+(\d+(?:\.\d+)?)\s*кг/gi,
       "$2 кг $1 подхода",
