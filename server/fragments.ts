@@ -1,5 +1,5 @@
-import { catalogPattern as names, known } from "../src/catalog";
-import { header, localParse, type Exercise } from "../src/domain";
+import { catalogPattern as names, exactName, known } from "../src/catalog";
+import { header, localParse, workoutSchema, type Exercise } from "../src/domain";
 
 const startsKnown = new RegExp("^(?:" + names + ")(?![а-яё])", "i");
 const boundary = new RegExp(
@@ -13,7 +13,48 @@ function trusted(text: string) {
   return rows.every((e) => known(e.name)) ? rows : [];
 }
 export type Part = { text: string; local: Exercise[] };
+
+// ASR punctuation can land between the exercise and its sets. Anchor the
+// interval at a catalog name and require full coverage of the numeric part.
+const exerciseStart = new RegExp(
+  "(?<![а-яёa-z])(?:" + names + ")(?![а-яёa-z])(?=[\\s:,.—–-]*\\d)", "gi",
+);
+const pair = /(\d+(?:[.,]\d+)?)\s*(?:кг|килограмм(?:а|ов)?)\s*(?:на|[×хx*])\s*(\d+)(?:\s*(?:повторени[еяй]|раза?|повт))?(?![\dа-яё])/gi;
+const separators = /^[\s,.:;—–-]*(?:и\s+)?$/i;
+export function anchoredParts(text: string): Part[] | undefined {
+  const body = text.trim().replace(header, "");
+  const anchors = [...body.matchAll(exerciseStart)];
+  if (!anchors.length || anchors[0].index !== 0 || anchors.length > 12) return;
+  const parts: Part[] = [];
+  for (const [i, anchor] of anchors.entries()) {
+    const source = body.slice(anchor.index, anchors[i + 1]?.index ?? body.length)
+      .replace(/[\s,;.!]+(?:и\s*)?$/i, "").trim();
+    const label = anchor[0];
+    const name = exactName(label)!;
+    const tail = source.slice(label.length).replace(/^[\s:,.—–-]+/, "");
+    const noteStart = tail.search(/(?:^|[\s,.;])(?:последний\s+(?:рабочий\s+)?подход|(?:на|в) последнем подходе|заметка|комментарий|тяжело|легко)(?![а-яё])/i);
+    const note = noteStart < 0 ? "" : tail.slice(noteStart).replace(/^[\s,.;]+/, "");
+    if (/\d|[?]|(?:вместо|пропустил|отменил)/i.test(note)) return;
+    const numbers = (noteStart < 0 ? tail : tail.slice(0, noteStart)).replace(/[\s.,;]+$/, "");
+    const sets: Exercise["sets"] = [];
+    let end = 0;
+    for (const m of numbers.matchAll(pair)) {
+      if (!separators.test(numbers.slice(end, m.index))) return;
+      sets.push({ kg: Number(m[1].replace(",", ".")), reps: Number(m[2]) });
+      end = m.index! + m[0].length;
+    }
+    if (sets.length && end !== numbers.length) return;
+    const rows = sets.length ? [{ name, sets, note }] : trusted(label + " " + numbers);
+    if (rows.length !== 1 || rows[0].name !== name || (note && !sets.length && rows[0].note)) return;
+    if (note) rows[0].note = note;
+    if (!workoutSchema.shape.exercises.safeParse(rows).success) return;
+    parts.push({text: source, local: rows});
+  }
+  return parts;
+}
 export function partition(text: string): Part[] {
+  const anchored = anchoredParts(text);
+  if (anchored) return anchored;
   const all = trusted(text);
   if (all.length) return [{ text, local: all }];
   const groups: string[] = [];
@@ -68,7 +109,9 @@ export function partition(text: string): Part[] {
             kg + " кг",
           )
         : group;
-    result.push({ text: fragment, local: trusted(fragment) });
+    const series = anchoredParts(fragment);
+    if (series) result.push(...series);
+    else result.push({ text: fragment, local: trusted(fragment) });
   }
   return result;
 }

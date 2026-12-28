@@ -206,10 +206,10 @@ export function createApp(root: string, port = 4318) {
           return identity.list();
         });
         app.post("/api/parse", async (req) => {
-          const { text } = z
-            .object({ text: z.string().trim().min(1).max(6000) })
+          const { text, voice } = z
+            .object({ text: z.string().trim().min(1).max(6000), voice: z.boolean().default(false) })
             .parse(req.body);
-          const result = await ai.parse(text, identity.expand);
+          const result = await ai.parse(text, identity.expand, voice);
           return {
             ...result,
             exercises: result.exercises.map((e) =>

@@ -1,5 +1,5 @@
 import { candidates, resolveChoice, semanticChoice } from "./names";
-import { partition } from "./fragments";
+import { anchoredParts, partition } from "./fragments";
 import { ambiguousLabel, catalog, known, normalizeName } from "../src/catalog";
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
@@ -212,13 +212,55 @@ function verifyRoles(source: string, sets: { kg: number; reps: number }[]) {
     throw Error("weight");
 }
 
+function expandSets(item: z.infer<typeof chunk>) {
+  return item.exercises.map((e) => {
+    let total = 0;
+    return {
+      ...e,
+      sets: e.sets.flatMap(({ count, kg, reps }) => {
+        if (count < 1 || (total += count) > 20)
+          throw Error("count");
+        if (
+          count > 1 &&
+          !normalizeNumbers(e.evidence)
+            .match(/\d+/g)
+            ?.map(Number)
+            .includes(count)
+        )
+          throw Error("count");
+        return Array.from({ length: count }, () => ({
+          kg,
+          reps,
+        }));
+      }),
+    };
+  });
+}
+
 export function checkAnswer(
   data: unknown,
   text: string,
   choices = candidates(text),
   semantic = false,
+  voice = false,
 ): Draft {
   const raw = shape.parse(data);
+  // A retrospective note can be quoted at the start of the next row by ASR.
+  // Move the entire quoted prefix, so evidence still matches the source.
+  for (let i = 1; i < raw.exercises.length; i++) {
+    const previous = raw.exercises[i - 1], current = raw.exercises[i];
+    const note = current.note.trim();
+    if (!/^(?:последний подход|на последнем подходе|в последнем подходе)/i.test(note) ||
+        !canon(current.evidence).startsWith(canon(note)) || /\d/.test(note)) continue;
+    const before = text.indexOf(previous.evidence);
+    const start = text.indexOf(current.evidence, before + previous.evidence.length);
+    if (before < 0 || start < 0 || previous.note || !current.evidence.startsWith(note) ||
+        !/^[\s,.;!—–-]*$/.test(text.slice(before + previous.evidence.length, start))) continue;
+    previous.evidence = text.slice(before, start + note.length);
+    previous.note = note;
+    current.evidence = current.evidence.slice(note.length).replace(/^[\s,.;!—–-]+/, "");
+    current.note = "";
+  }
   if (mismatch(text) && raw.exercises.length) throw Error("count");
   if (!raw.exercises.length) {
     if (raw.question.trim() && !localParse(text).some((e) => known(e.name)))
@@ -244,7 +286,8 @@ export function checkAnswer(
       )
         throw Error("evidence");
       quoted.push(evidence);
-      const verified = localParse(evidence);
+      const verified = anchoredParts(evidence)?.flatMap(p => p.local) ?? localParse(evidence);
+      const allowed = voice ? candidates(evidence) : choices;
       if (verified.length > 1 && verified.every((e) => known(e.name)))
         throw Error("coverage");
       if (verified.length === 1 && known(verified[0].name)) {
@@ -267,20 +310,20 @@ export function checkAnswer(
           "$1.$2 $3",
         );
         if (catalogId !== undefined && catalogId !== 0) {
-          if (semantic && !choices.length) {
+          if (semantic && !allowed.length) {
             const label = name.trim();
             name = semanticChoice(catalogId, label, evidence);
             if (!known(label) && /^[а-яёa-z][а-яёa-z .-]{0,78}[а-яёa-z]$/i.test(label))
               suggestedAlias = label;
-          } else name = resolveChoice(catalogId, evidence, choices);
+          } else name = resolveChoice(catalogId, evidence, allowed);
         } else {
           if (ambiguousLabel(name) || !supportedName(name, normalized))
             throw Error("name");
           if (catalogId === 0 && known(normalizeName(name))) {
-            const entry = choices.find((c) => c.name === normalizeName(name));
+            const entry = allowed.find((c) => c.name === normalizeName(name));
             if (!entry || !canon(evidence).includes(canon(name)))
               throw Error("name");
-            name = resolveChoice(entry.id, evidence, choices);
+            name = resolveChoice(entry.id, evidence, allowed);
           }
         }
         verifyRoles(normalized, sets);
@@ -306,7 +349,11 @@ export function checkAnswer(
     let uncovered = remaining;
     for (const quote of quoted) {
       if (!uncovered.includes(canon(quote))) throw Error("coverage");
-      uncovered = uncovered.replace(canon(quote), " ");
+      if (voice) {
+        const pos = uncovered.indexOf(canon(quote));
+        if (/\d/.test(uncovered.slice(0,pos))) throw Error("coverage");
+        uncovered = uncovered.slice(pos + canon(quote).length);
+      } else uncovered = uncovered.replace(canon(quote), " ");
     }
     if (/\d/.test(uncovered)) throw Error("coverage");
   }
@@ -434,8 +481,9 @@ export function giga(root: string, request = fetch) {
         return { ok: false, message: explain(e) };
       }
     },
-    async parse(text: string, expand = (s: string) => s) {
+    async parse(text: string, expand = (s: string) => s, voice = false) {
       const started = Date.now();
+      const transcript = text;
       text = expand(prepareSpeech(text));
       const parts = partition(text);
       const pending = new Map<number, string>();
@@ -528,7 +576,7 @@ export function giga(root: string, request = fetch) {
             .join(" "),
         };
       };
-      if (!pending.size) return recover();
+      if (!voice && !pending.size) return recover();
       if (parts.length > 12) return recover("Раздели запись на части.");
       const { key, model,relay } = settings(root);
       if (!key && !relay)
@@ -536,6 +584,56 @@ export function giga(root: string, request = fetch) {
           "Уточни название упражнения и подходы. Онлайн-разбор не подключён.",
         );
       if (busy) return recover("Разбор уже идёт.");
+      if (voice) {
+        // Keep local rows intact until the whole correction passes validation.
+        const local = parts.flatMap(p => p.local);
+        const complete = parts.every(p => p.local.length) &&
+          workoutSchema.shape.exercises.safeParse(local).success;
+        const draft = complete ? local.map(e => [e.name,e.sets.map(s=>[s.kg,s.reps]),e.note]) : undefined;
+        const suggestions = complete
+          ? catalog.filter(c=>local.some(e=>e.name===c.name)).map(({id,name})=>({id,name}))
+          : [];
+        const input = JSON.stringify({
+          voiceReview: true, draft,
+          ...(transcript !== text && { transcript }),
+          ...(!complete && {catalog:catalog.map(({id,name})=>[id,name])}),
+          fragments:[{id:0,text,exerciseSuggestions:suggestions}],
+        });
+        if (input.length > 18000) return recover("Раздели длинную запись на части.");
+        busy=true;
+        try {
+          const deadline=Date.now()+(complete?12000:40000);
+          const jwt=relay?"":await authorize(key,deadline);
+          requests++;
+          const response=relay?await viaRelay(relay,"parse",input,deadline):
+            await completion(jwt,model,deadline,prompt,input,jsonSchema,5200);
+          const [item]=z.array(chunk).length(1).parse(JSON.parse(response.choices[0].message.content).fragments);
+          if(item.id!==0 || item.exercises.length>12) throw Error("structure");
+          const confirmed = complete && !item.exercises.length && !item.question.trim();
+          const result = confirmed ? recover() : checkAnswer(
+            {title,question:item.question,exercises:expandSets(item)}, text, [], true, true);
+          if (!confirmed) {
+            if (complete && (result.exercises.length < local.length || result.message))
+              throw Error("coverage");
+            // Preserve explicit observations even when another exercise is unresolved.
+            for (const e of local) {
+              if (!e.note) continue;
+              const matches = result.exercises.filter(x => x.name === e.name);
+              if (matches.length !== 1) continue;
+              const owner = matches[0];
+              if (!owner.note) owner.note = e.note;
+              for (const other of result.exercises) {
+                if (other !== owner && canon(other.note) === canon(e.note) &&
+                    canon(text).split(canon(e.note)).length === 2) other.note = "";
+              }
+            }
+          }
+          return {...result,mode:"GigaChat",metrics:{local:local.length,remote:1,requests,elapsedMs:Date.now()-started}};
+        } catch(e) {
+          if(e instanceof RemoteError && e.status===401) expires=0;
+          return recover(userHint(e));
+        } finally {busy=false;}
+      }
       const options = new Map(
         Array.from(pending, ([id, source]) => [id, candidates(source)]),
       );
@@ -579,28 +677,7 @@ export function giga(root: string, request = fetch) {
               try {
                 const item = chunk.parse(matches[0]);
                 if (item.exercises.length > 12) continue;
-                const exercises = item.exercises.map((e) => {
-                  let total = 0;
-                  return {
-                    ...e,
-                    sets: e.sets.flatMap(({ count, kg, reps }) => {
-                      if (count < 1 || (total += count) > 20)
-                        throw Error("count");
-                      if (
-                        count > 1 &&
-                        !normalizeNumbers(e.evidence)
-                          .match(/\d+/g)
-                          ?.map(Number)
-                          .includes(count)
-                      )
-                        throw Error("count");
-                      return Array.from({ length: count }, () => ({
-                        kg,
-                        reps,
-                      }));
-                    }),
-                  };
-                });
+                const exercises = expandSets(item);
                 const valid = checkAnswer(
                   { title: "", question: item.question, exercises },
                   source,
