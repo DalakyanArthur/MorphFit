@@ -934,6 +934,35 @@ test("Черновик допускает незаполненные поля, �
   assert.equal(decodeDraft("broken"), undefined);
   assert.equal(decodeDraft(JSON.stringify({ ...d, draft: {} })), undefined);
 });
+test("Оба дневника принимают 3 на 8 и локальную дату после полуночи", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-31T22:15:00Z") });
+  const root = mkdtempSync(join(tmpdir(), "morph-midnight-"));
+  const app = createApp(root);
+  t.after(async () => {
+    await app.close();
+    rmSync(root, { recursive: true });
+  });
+  for (const prefix of ["/api", "/demo/api"]) {
+    const headers = { host: "127.0.0.1:4318", "x-morph": "1", "x-morph-offset": "-180" };
+    const parsed = await app.inject({
+      method: "POST", url: prefix + "/parse", headers,
+      payload: { text: "Жим лёжа 60 кг, 3 на 8." },
+    });
+    const { exercises } = parsed.json();
+    assert.equal(exercises.length, 1);
+    assert.deepEqual(exercises[0].sets.map((s: {kg:number,reps:number}) => [s.kg,s.reps]),
+      [[60,8],[60,8],[60,8]]);
+    for (const day of ["2027-01-01", "2027-01-02"]) {
+      const saved = await app.inject({
+        method: "POST", url: prefix + "/workouts",
+        headers: { ...headers, "idempotency-key": randomUUID() },
+        payload: { ...workout, day },
+      });
+      assert.equal(saved.statusCode, day === "2027-01-01" ? 201 : 422);
+    }
+  }
+});
+
 test("API отклоняет будущую дату и отсутствие выполненных подходов без записи в БД", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "morph-rules-"));
   const app = createApp(root);
