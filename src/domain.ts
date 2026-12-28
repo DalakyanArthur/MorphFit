@@ -404,6 +404,20 @@ function weightSeries(part: string): Exercise | undefined {
   return { name, sets, note: "" };
 }
 export function localParse(raw: string): Exercise[] {
+  const extra = raw.match(/(?:^|[\s.,;])добавь(?:те)?\s+(?:ещ[её]\s+)?(?:(второй|третий|четв[её]ртый|пятый|шестой|\d+)(?:-?й)?\s+)?подход\s+(?:на|по)\s+(\d+)(?:\s+(?:повторени[еяй]|раза?))?[.! ]*$/i);
+  if (extra) {
+    const base = raw.slice(0, extra.index).trim();
+    if (!base || (base.match(/добавь/gi)?.length ?? 0) >= 20) return [];
+    const rows = localParse(base);
+    const last = rows.at(-1);
+    if (!last) return [];
+    const word = extra[1]?.toLowerCase().replace("ё","е");
+    const ordinal = Number(word) || ["", "первый","второй","третий","четвертый","пятый","шестой"].indexOf(word);
+    if (word && ordinal !== last.sets.length + 1) return [];
+    const kg = last.sets[0].kg;
+    last.sets.push({kg:last.sets.every(s => s.kg === kg) ? kg : null, reps:Number(extra[2])});
+    return workoutSchema.shape.exercises.safeParse(rows).success ? rows : [];
+  }
   if (/план|хочу|завтра|буду|цель|вчера|вместо|не сделал/i.test(raw)) return [];
   const s = prepareSpeech(raw.trim().replace(header, ""))
     .replace(/(\d),(\d{1,2})\s*(кг|килограмм)/gi, "$1.$2 $3")
@@ -415,7 +429,7 @@ export function localParse(raw: string): Exercise[] {
     .replace(/[.!;]\s*(?=последний\s+подход[\s:—–-]+[а-яё])/gi, ", ")
     .replace(/\s*[—–]\s*(?=\d)/g, " ")
     .replace(/\s+по\s+(?=\d+(?:\.\d+)?\s*кг)/gi, " ")
-    .replace(/кг\s+на\s+(?:каждую\s+)?руку/gi, "кг")
+    .replace(/кг\s+(?:на|в)\s+(?:(?:каждую|одну)\s+)?руку/gi, "кг")
     .replace(/\s+с (?:дополнительным весом|отягощением|весом)\s+(?=\d)/gi, " ")
     .replace(/[,;.]?\s+(?:потом|затем|далее)\s+/gi, ";")
     // Reverse the pair only when the speaker explicitly labels the set count.
@@ -423,6 +437,7 @@ export function localParse(raw: string): Exercise[] {
       /(\d+)\s+(?:(?:на\s+)?(?:повторени[яйе]|раза?)[,\s]+(?:(?:и|на|по)\s+)?|(?:на|по)\s+)(\d+)\s+подход(?:а|ов)?(?![а-яё])/gi,
       "$2x$1",
     )
+    .replace(/(подход(?:а|ов)?)\.\s*(?=по\s+\d)/gi, "$1 ")
     .replace(/кг[.,]\s*(?=\d)/gi, "кг ")
     // After an explicit weight, "3 на 8" is shorthand for three sets of eight.
     .replace(/кг\s*(\d+)\s+(?:подход(?:а|ов)?\s+)?на\s+(\d+)(?!\d|\s*кг)/gi, "кг $1x$2")
