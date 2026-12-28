@@ -1,0 +1,32 @@
+{
+  "name": "morph-fit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "start": "node scripts/launch.cjs",
+    "test": "node scripts/build.mjs && node --test dist/tests.mjs"
+  },
+  "dependencies": {
+    "fastify": "5.8.2",
+    "lucide-react": "^0.540.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "esbuild": "^0.25.10",
+    "prettier": "^3.6.2",
+    "typescript": "^5.8.3"
+  },
+  "optionalDependencies": {
+    "node-win-x64": "24.14.0"
+  },
+  "overrides": {
+    "light-my-request": "6.6.0"
+  }
+}

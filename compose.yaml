@@ -1,0 +1,19 @@
+name: morph-fit
+services:
+  diary:
+    build:
+      context: .
+      target: diary
+    ports:
+      - "127.0.0.1:4318:4318"
+    environment:
+      MORPH_RELAY_URL: ${MORPH_RELAY_URL:-https://functions.yandexcloud.net/d4entbmn7ku3epn7ipdr}
+      MORPH_INVITE: ${MORPH_INVITE:-26bdf581c0498d98fc9abc0fda829171f09df0a7971b36c35f3105c0697f4174}
+    volumes:
+      - diary:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4318/api/status').then(async r=>process.exit((await r.json()).voice?0:1))"]
+      interval: 20s
+      timeout: 5s
+volumes:
+  diary:

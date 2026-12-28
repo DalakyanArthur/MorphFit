@@ -1,0 +1,169 @@
+.calendar {
+  container-type: inline-size;
+  background: var(--card);
+  border-radius: var(--radius-card);
+  padding: 14px 14px 12px;
+  overflow: hidden;
+  touch-action: pan-y pinch-zoom;
+}
+.calHead,
+.calArrows {
+  display: flex;
+  align-items: center;
+}
+.calHead {
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.calHead > div:first-child {
+  margin-right: auto;
+}
+.calHead h2 {
+  font-size: clamp(16px, 6cqw, 21px);
+  line-height: 1.25;
+  font-weight: 500;
+  letter-spacing: -0.4px;
+}
+.calHead small {
+  display: block;
+  color: #a6c8e1;
+  font-size: 13px;
+  margin-top: 3px;
+}
+.calToday,
+.clearDate {
+  font-size: 14px;
+  color: #afd7f5;
+  min-height: 44px;
+}
+.calArrows {
+  position: relative;
+  background: linear-gradient(155deg, #ffffff13, #ffffff08);
+  border-radius: var(--radius-pill);
+  box-shadow:
+    inset 0 0 0 1px #ffffff13,
+    0 3px 8px #0001;
+}
+.calArrows:before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  height: 16px;
+  width: 1px;
+  background: #ffffff1a;
+}
+.calArrows button {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.calArrows button:disabled {
+  opacity: 0.3;
+}
+.calWeek,
+.calDays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+}
+.calWeek {
+  font-size: 13px;
+  color: #b6b6ba;
+  line-height: 30px;
+}
+.calDays button {
+  height: clamp(40px, 14.285cqw, 48px);
+  font:
+    15px Arial,
+    sans-serif;
+  color: #bfbfc3;
+  border-radius: var(--radius-field);
+}
+.calDays span {
+  display: grid;
+  place-items: center;
+  width: min(90%, 42px);
+  aspect-ratio: 1;
+  border-radius: var(--radius-small);
+  position: relative;
+}
+.calDays .trained span {
+  background: #5e819e;
+  color: white;
+  font-weight: 600;
+}
+.calDays [aria-current] span:after {
+  content: "";
+  position: absolute;
+  bottom: 9%;
+  height: 4px;
+  width: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.calDays [aria-current]:not(.trained) {
+  color: #a7d6fa;
+}
+.calDays [aria-pressed="true"] span {
+  background: #d0e8fa;
+  color: #172939;
+  box-shadow: 0 2px 8px #0002;
+  font-weight: 600;
+}
+.calDays button:disabled {
+  opacity: 0.55;
+}
+.clearDate {
+  white-space: nowrap;
+  margin-left: auto;
+  gap: 4px;
+}
+@container (max-width: 355px) {
+  .history > .row h2 {
+    font-size: 17px;
+  }
+  .history .clearDate {
+    font-size: 13px;
+  }
+  .history .clearDate svg {
+    display: none;
+  }
+}
+.history .dayEmpty {
+  padding: 24px 12px;
+  color: #c3c3c7;
+  text-align: center;
+  background: var(--card);
+  border-radius: var(--radius-card);
+}
+@container (width < 300px) {
+  .calHead {
+    gap: 5px;
+  }
+  .calArrows button {
+    width: 36px;
+  }
+  .calToday {
+    font-size: 12px;
+  }
+}
+@media (hover: hover) {
+  .calDays button:enabled:not(.trained):not([aria-pressed="true"]):hover span {
+    background: #ffffff0d;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .calDays[data-direction="1"] {
+    animation: monthIn 0.2s ease-out;
+  }
+  .calDays[data-direction="-1"] {
+    animation: monthIn 0.2s ease-out;
+    --shift: -20px;
+  }
+  @keyframes monthIn {
+    from {
+      transform: translateX(var(--shift, 20px));
+      opacity: 0.45;
+    }
+  }
+}

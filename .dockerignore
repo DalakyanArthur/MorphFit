@@ -1,0 +1,15 @@
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!src/**
+!public/**
+!prompts/**
+!server/**
+!scripts/**
+!tests/**
+!model.sha256
+**/.env*
+**/*.sqlite*
+**/*.pem
+**/*.key

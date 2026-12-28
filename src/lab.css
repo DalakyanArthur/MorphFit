@@ -1,0 +1,134 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #171819;
+  color: #fafafa;
+  font: 16px/1.45 system-ui;
+}
+main {
+  max-width: 680px;
+  margin: auto;
+  padding: 20px 16px 56px;
+}
+header,
+footer,
+.grade {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+header,
+footer {
+  margin-bottom: 14px;
+}
+header span,
+small,
+label {
+  color: #bdc6ce;
+}
+section,
+textarea {
+  background: #242527;
+  border-radius: 20px;
+  padding: 20px;
+  margin-top: 14px;
+}
+h2 {
+  font-size: clamp(20px, 4vw, 25px);
+  line-height: 1.32;
+  margin: 14px 0 20px;
+}
+button,
+textarea {
+  color: inherit;
+  font: inherit;
+  border: 0;
+}
+button {
+  border-radius: 16px;
+  background: #33363a;
+  padding: 10px 14px;
+  cursor: pointer;
+  min-height: 44px;
+}
+button:disabled,
+textarea:disabled {
+  opacity: 0.55;
+}
+button:hover {
+  filter: brightness(1.18);
+}
+button.main,
+.stop {
+  width: 100%;
+  margin: 12px 0;
+  background: #446c8d;
+  font-weight: 600;
+}
+.stop {
+  background: #a53e44;
+}
+.steps {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 5px;
+  margin: 12px 0 20px;
+}
+.steps button {
+  padding: 0;
+  border-radius: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.rated,
+button[aria-pressed="true"] {
+  color: #87e8c7;
+  background: #1f463b;
+}
+button[aria-pressed="true"]:last-child {
+  color: #ffb7bb;
+  background: #643338;
+}
+button[aria-current] {
+  background: #bbdaef;
+  color: #162739;
+}
+small,
+label {
+  display: block;
+  font-size: 14px;
+}
+input {
+  accent-color: #7bc9b2;
+}
+textarea {
+  width: 100%;
+  resize: vertical;
+  margin-bottom: 12px;
+}
+p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+p[role="alert"] {
+  color: #ffa4a6;
+}
+.grade button {
+  flex: 1;
+}
+footer button:last-child {
+  background: #446c8d;
+}
+@media (max-width: 515px) {
+  .steps {
+    grid-template-columns: repeat(5, 1fr);
+  }
+  section {
+    padding: 16px;
+  }
+  header strong {
+    font-size: 14px;
+  }
+}

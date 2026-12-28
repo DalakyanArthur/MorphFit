@@ -1,0 +1,350 @@
+import type { AnalysisState } from "../src/analysisTypes";
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import type { DatabaseSync } from "node:sqlite";
+import { z } from "zod";
+import type { Saved } from "../src/domain";
+import type { Period } from "../src/progress";
+import { context, type Fact } from "./analysisContext";
+import { settings, RemoteError, type giga } from "./giga";
+
+export const analysisPrompt = readFileSync("prompts/progress.txt", "utf8").trim();
+const hash = (x: string) => createHash("sha256").update(x).digest("hex");
+const shape = z
+  .object({
+    insights: z.array(
+      z
+        .object({
+          title: z.string(),
+          explanation: z.string(),
+          refs: z.array(z.string()),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export const schema = z.toJSONSchema(shape, { target: "draft-7" });
+delete schema.$schema;
+const version = hash(analysisPrompt + JSON.stringify(schema));
+// Model selects evidence and writes the interpretation. Only the server supplies
+// quantities, category, direction and confidence.
+export function validate(data: unknown, facts: Record<string, Fact>) {
+  const rows = z.object({ insights: z.array(z.unknown()).max(12) }).parse(data);
+  const seen = new Set<string>();
+  const accepted = [];
+  for (const raw of rows.insights) {
+    const row = shape.shape.insights.element.safeParse(raw);
+    if (!row.success) continue;
+    const refs = [...new Set(row.data.refs)];
+    if (
+      !refs.length ||
+      refs.length > 1 ||
+      refs.some((id) => !Object.hasOwn(facts, id) || seen.has(id))
+    )
+      continue;
+    const title = row.data.title.trim(),
+      explanation = row.data.explanation.trim();
+    const text = title + " " + explanation;
+    const keys = [title, explanation].map((s) =>
+      s.toLowerCase().replace(/[^а-яёa-z]/g, ""),
+    );
+    if (
+      !title ||
+      title.length > 80 ||
+      explanation.length < 12 ||
+      explanation.length > 250 ||
+      keys.some((k) => !k || seen.has(k)) ||
+      /\d|https?:|диагноз|перетрен|травм|заболеван|рекомендую|сравни[ т]|благодаря|вызва|привело|из-за|обусловлен|причин|гарантир|обеспечива|улучшай|молодец/i.test(
+        text,
+      )
+    )
+      continue;
+    const selected = refs.map((id) => facts[id]);
+    const primary = selected[0];
+    const confidence = selected.every((f) => f.confidence === "высокая")
+      ? "высокая"
+      : "умеренная";
+    accepted.push({
+      title,
+      explanation,
+      refs,
+      category: primary.category,
+      type: selected.some((f) => f.signal === "связь")
+        ? "связь"
+        : primary.signal,
+      confidence,
+      finding: selected.map((f) => f.text).join(" "),
+      evidence: selected.map((f) => f.basis),
+    });
+    [...refs, ...keys].forEach((k) => seen.add(k));
+    if (accepted.length === 5) break;
+  }
+  if (!accepted.length) throw Error("evidence");
+  for (const [id, f] of Object.entries(facts)) {
+    if (accepted.length >= 4) break;
+    if (seen.has(id)) continue;
+    accepted.push({
+      title: f.category === "Вес и повторы" ? f.text.split(":")[0] : f.category,
+      explanation: "",
+      refs: [id],
+      category: f.category,
+      type: f.signal,
+      confidence: f.confidence,
+      finding: f.text,
+      evidence: [f.basis],
+    });
+  }
+  return accepted;
+}
+export function analysis(
+  db: DatabaseSync,
+  root: string,
+  ai: Pick<ReturnType<typeof giga>, "analyze">,
+  read: (uid: string) => Saved[],
+  otherGenerations: (day: string) => number = () => 0,
+) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS diary_owner (id INTEGER PRIMARY KEY CHECK(id=1), uid TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS progress_analysis (
+      key TEXT PRIMARY KEY, uid TEXT, period TEXT, start TEXT, end TEXT, digest TEXT,
+      created TEXT, version TEXT, model TEXT, result TEXT, usage TEXT);
+    CREATE INDEX IF NOT EXISTS recent_analysis ON progress_analysis(uid,period,created);
+    CREATE TABLE IF NOT EXISTS analysis_events (
+      uid TEXT, day TEXT, model TEXT, status TEXT, calls INTEGER DEFAULT 0,
+      retries INTEGER DEFAULT 0, elapsed_ms INTEGER, usage TEXT);
+    CREATE INDEX IF NOT EXISTS daily_ai ON analysis_events(day,uid);
+    CREATE TABLE IF NOT EXISTS analysis_hits (
+      uid TEXT, day TEXT, model TEXT, hits INTEGER, PRIMARY KEY(uid,day,model));
+  `);
+  db.prepare("INSERT OR IGNORE INTO diary_owner VALUES(1,?)").run(randomUUID());
+  const owner = String(db.prepare("SELECT uid FROM diary_owner").get()!.uid);
+  const active = new Map<string, Promise<AnalysisState>>();
+  const inflight = new Set<string>();
+  async function run(
+    period: Period,
+    end: string,
+    generate: boolean,
+    uid = owner,
+  ): Promise<AnalysisState> {
+    const started = Date.now(),
+      day = new Date().toISOString().slice(0, 10);
+    const config = settings(root),
+      { model, limits } = config;
+    const { input, enough, days, count } = context(
+      read(uid),
+      period,
+      end,
+      limits.exercises,
+    );
+    const text = JSON.stringify(input),
+      digest = hash(text);
+    const key = hash(
+      JSON.stringify([uid, period, input.start, end, digest, version, model]),
+    );
+    const hit = db
+      .prepare("SELECT * FROM progress_analysis WHERE key=? AND uid=?")
+      .get(key, uid);
+    const row =
+      hit ??
+      db
+        .prepare(
+          "SELECT * FROM progress_analysis WHERE uid=? AND period=? AND version=? ORDER BY created DESC LIMIT 1",
+        )
+        .get(uid, period, version);
+    const result = row
+      ? {
+          created: String(row.created),
+          start: String(row.start),
+          end: String(row.end),
+          insights: JSON.parse(String(row.result)),
+        }
+      : null;
+    const base = {
+      result,
+      stale: !!row && !hit,
+      days,
+      count,
+      enough,
+      configured: config.configured,
+    };
+    const log = (status: string) =>
+      db
+        .prepare(
+          "INSERT INTO analysis_events(uid,day,model,status,elapsed_ms) VALUES(?,?,?,?,?)",
+        )
+        .run(uid, day, model, status, Date.now() - started).lastInsertRowid;
+    if (hit) {
+      db.prepare(
+        "INSERT INTO analysis_hits VALUES(?,?,?,1) ON CONFLICT(uid,day,model) DO UPDATE SET hits=hits+1",
+      ).run(uid, day, model);
+      if (generate) log("cache");
+      return base;
+    }
+    if (!enough || !config.configured) return base;
+    if (active.has(key))
+      return generate ? active.get(key)! : { ...base, running: true };
+    if (!generate) return base;
+    if (inflight.has(uid))
+      return {
+        ...base,
+        error: "Другой анализ ещё выполняется. Попробуй позже.",
+      };
+    if (text.length > limits.chars || !limits.tokens)
+      return { ...base, error: "Превышен лимит размера анализа." };
+    // One synchronous reservation per generation, including failed attempts.
+    const reservation = db
+      .prepare(
+        `INSERT INTO analysis_events(uid,day,model,status)
+      SELECT ?,?,?,'started' WHERE
+      (SELECT count(*) FROM analysis_events WHERE day=? AND uid=? AND status!='cache') < ?
+      AND (SELECT count(*) FROM analysis_events WHERE day=? AND status!='cache') < ?`,
+      )
+      .run(
+        uid,
+        day,
+        model,
+        day,
+        uid,
+        limits.daily,
+        day,
+        limits.total - otherGenerations(day),
+      );
+    if (!reservation.changes) return { ...base, limited: true };
+    const id = reservation.lastInsertRowid;
+    inflight.add(uid);
+    const job = Promise.resolve().then(async () => {
+      let calls = 0,
+        retries = 0,
+        status = "error",
+        usage: string | null = null;
+      try {
+        const deadline = started + 45000;
+        const constrained = z.toJSONSchema(
+          z
+            .object({
+              insights: z.array(
+                shape.shape.insights.element.extend({
+                  refs: z.array(z.enum(Object.keys(input.facts))),
+                }),
+              ),
+            })
+            .strict(),
+          { target: "draft-7" },
+        );
+        delete constrained.$schema;
+        const ask = () =>
+          ai.analyze(
+            config,
+            analysisPrompt,
+            text,
+            constrained,
+            deadline,
+            () => calls++,
+          );
+        let answer;
+        try {
+          answer = await ask();
+        } catch (e) {
+          if (
+            !limits.retries ||
+            !(e instanceof RemoteError) ||
+            ![502, 503, 504].includes(e.status) ||
+            Date.now() + Math.max(e.wait, 500) + 2000 >= deadline
+          )
+            throw e;
+          retries++;
+          await new Promise((done) => setTimeout(done, Math.max(e.wait, 500)));
+          answer = await ask();
+        }
+        const tokens = z
+          .object({
+            prompt_tokens: z.int().nonnegative().optional(),
+            completion_tokens: z.int().nonnegative().optional(),
+            total_tokens: z.int().nonnegative().optional(),
+          })
+          .safeParse(answer.usage);
+        if (tokens.success) usage = JSON.stringify(tokens.data);
+        status = "format";
+        const insights = validate(
+          JSON.parse(
+            answer.choices[0].message.content
+              .trim()
+              .replace(/^```(?:json)?\s*|\s*```$/gi, ""),
+          ),
+          input.facts,
+        );
+        status = "storage";
+        const created = new Date().toISOString();
+        db.prepare(
+          "INSERT OR IGNORE INTO progress_analysis VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        ).run(
+          key,
+          uid,
+          period,
+          input.start,
+          end,
+          digest,
+          created,
+          version,
+          model,
+          JSON.stringify(insights),
+          usage,
+        );
+        status = "ready";
+        const latest = context(read(uid), period, end, limits.exercises);
+        return {
+          ...base,
+          days: latest.days,
+          count: latest.count,
+          enough: latest.enough,
+          stale: hash(JSON.stringify(latest.input)) !== digest,
+          result: { created, start: input.start, end, insights },
+        };
+      } catch (e) {
+        if (status === "format") {
+          if (
+            e instanceof Error &&
+            ["structure", "numbers", "count", "duplicate", "evidence"].includes(
+              e.message,
+            )
+          )
+            status = "format_" + e.message;
+          return {
+            ...base,
+            error:
+              "Показываем проверенные закономерности из дневника без интерпретации модели.",
+            localFacts: Object.values(input.facts)
+              .slice(0, 5)
+              .map((f) => f.text),
+          };
+        }
+        if (status === "storage")
+          return {
+            ...base,
+            error: "Не удалось сохранить анализ на устройстве.",
+          };
+        if (e instanceof RemoteError) status = "http_" + e.status;
+        if (e instanceof RemoteError && e.status === 401)
+          return {
+            ...base,
+            error: "Проверь подключение GigaChat в настройках.",
+          };
+        if (e instanceof RemoteError && e.status === 429)
+          return { ...base, limited: true, external: true };
+        return {
+          ...base,
+          error: "Не удалось подготовить анализ. Попробуй позже.",
+        };
+      } finally {
+        inflight.delete(uid);
+        active.delete(key);
+        db.prepare(
+          "UPDATE analysis_events SET calls=?,retries=?,status=?,elapsed_ms=?,usage=? WHERE rowid=?",
+        ).run(calls, retries, status, Date.now() - started, usage, id);
+      }
+    });
+    active.set(key, job);
+    return job;
+  }
+  return run;
+}
