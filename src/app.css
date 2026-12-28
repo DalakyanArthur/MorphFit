@@ -978,6 +978,9 @@ button.exerciseName {
   justify-content: space-between;
   opacity: 1;
 }
+#root .tiles button {
+  font: inherit;
+}
 .awards > div {
   display: grid;
   gap: 8px;
