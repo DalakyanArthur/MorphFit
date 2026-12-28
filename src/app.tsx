@@ -492,7 +492,38 @@ function ExerciseChoice({
     </form>
   );
 }
-function editFields(w: Saved) {
+function DurationFields({ time, onChange }: { time: string[]; onChange: (time: string[]) => void }) {
+  return (
+    <fieldset>
+      <legend>Длительность</legend>
+      <div className="row">
+        {["Часы", "Минуты", "Секунды"].map((unit, i) => (
+          <label key={unit}>
+            <input
+              inputMode="numeric"
+              maxLength={2}
+              placeholder="00"
+              value={time[i]}
+              onFocus={(ev) => ev.target.select()}
+              onChange={(ev) => {
+                const value = ev.target.value;
+                if (/^\d{0,2}$/.test(value))
+                  onChange(time.map((v, k) => k === i ? value : v));
+              }}
+            />
+            <small>{unit}</small>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+function durationSeconds(time: string[]) {
+  const [hours, minutes, seconds] = time.map(Number);
+  const duration = hours * 3600 + minutes * 60 + seconds;
+  return minutes > 59 || seconds > 59 || duration > 86400 ? null : duration;
+}
+function editFields(w: Workout) {
   return {
     title: w.title,
     comment: w.comment ?? "",
@@ -515,10 +546,30 @@ function Summary({
   });
   if (old.length && m.volume > Math.max(...old.map((a) => stats(a).volume)))
     records.push(["Самый большой объём", m.volume + " кг"]);
-  const [editing, edit] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [time, setTime] = useState(() => editFields(w).time);
+  const [invalid, setInvalid] = useState(false);
   const d = w.duration ?? 0;
   return (
     <>
+      {update && (
+        <dialog ref={dialog} className="durationDialog" aria-label="Изменить длительность">
+          <form className="editWorkout" onSubmit={(event) => {
+            event.preventDefault();
+            const duration = durationSeconds(time);
+            if (duration === null || !time.some(Boolean)) return setInvalid(true);
+            update({ ...w, duration });
+            dialog.current?.close();
+          }}>
+            <DurationFields time={time} onChange={(value) => { setTime(value); setInvalid(false); }} />
+            {invalid && <p role="alert">Проверь часы, минуты и секунды.</p>}
+            <div className="row">
+              <button type="button" className="secondary" onClick={() => dialog.current?.close()}>Отмена</button>
+              <button type="submit" className="primary">Готово</button>
+            </div>
+          </form>
+        </dialog>
+      )}
       <section className="card overview">
         <div className="row">
           <small>Силовая тренировка</small>
@@ -528,39 +579,18 @@ function Summary({
         <div className="tiles">
           <div>
             <small>Длительность</small>
-            {editing && update ? (
-              <div className="row">
-                <input
-                  type="time"
-                  aria-label="Длительность"
-                  step="1"
-                  value={clock(d).padStart(8, "00:")}
-                  onChange={(ev) => {
-                    if (ev.target.value) {
-                      const [h, m, s = 0] = ev.target.value
-                        .split(":")
-                        .map(Number);
-                      update({ ...w, duration: h * 3600 + m * 60 + s });
-                    }
-                  }}
-                />
-                <button
-                  aria-label="Подтвердить время"
-                  onClick={() => edit(false)}
-                >
-                  <Check />
-                </button>
-              </div>
-            ) : (
-              <button
-                disabled={!update}
-                onClick={() => edit(true)}
-                aria-label="Изменить длительность"
-              >
-                {w.duration === undefined ? "—" : clock(d)}
-                {update && <Pencil size={16} />}
-              </button>
-            )}
+            <button
+              disabled={!update}
+              onClick={() => {
+                setTime(editFields(w).time);
+                setInvalid(false);
+                dialog.current?.showModal();
+              }}
+              aria-label="Изменить длительность"
+            >
+              {w.duration === undefined ? "—" : clock(d)}
+              {update && <Pencil size={16} />}
+            </button>
           </div>
           <div>
             <small>Объём</small>
@@ -1703,7 +1733,7 @@ function App() {
             </section>
           )}
           {!waiting && loaded && (!loadFailed || items.length > 0) && (
-            <Progress request={api} items={items} start={() => start()} />
+            <Progress demo={demoMode} request={api} items={items} start={() => start()} />
           )}
         </>
       )}
@@ -1799,9 +1829,8 @@ function App() {
                   title: "Название тренировки",
                   message: "Введи название тренировки.",
                 });
-              const [hours, minutes, seconds] = changes.time.map(Number);
-              const duration = hours * 3600 + minutes * 60 + seconds;
-              if (minutes > 59 || seconds > 59 || duration > 86400)
+              const duration = durationSeconds(changes.time);
+              if (duration === null)
                 return setError({
                   title: "Длительность",
                   message: "Проверь часы, минуты и секунды.",
@@ -1843,33 +1872,7 @@ function App() {
                   }
                 />
               </label>
-              <fieldset>
-                <legend>Длительность</legend>
-                <div className="row">
-                  {["Часы", "Минуты", "Секунды"].map((unit, i) => (
-                    <label key={unit}>
-                      <input
-                        inputMode="numeric"
-                        maxLength={2}
-                        placeholder="00"
-                        value={changes.time[i]}
-                        onFocus={(ev) => ev.target.select()}
-                        onChange={(ev) => {
-                          const value = ev.target.value;
-                          if (/^\d{0,2}$/.test(value))
-                            setChanges({
-                              ...changes,
-                              time: changes.time.map((v, k) =>
-                                k === i ? value : v,
-                              ),
-                            });
-                        }}
-                      />
-                      <small>{unit}</small>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
+              <DurationFields time={changes.time} onChange={(time) => setChanges({...changes, time})} />
               <label>
                 <small>Комментарий к тренировке</small>
                 <textarea

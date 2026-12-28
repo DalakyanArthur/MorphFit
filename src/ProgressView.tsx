@@ -692,12 +692,14 @@ function AnalysisCard({
 }
 
 export function Progress({
+  demo,
   request,
   items,
   start,
 }: {
   items: Saved[];
   request: RequestAnalysis;
+  demo: boolean;
   start: () => void;
 }) {
   const data = useMemo(() => buildHistory(items), [items]);
@@ -744,7 +746,13 @@ export function Progress({
   const choices = [...data.history.values()].sort((a, b) =>
     b.at(-1)!.day.localeCompare(a.at(-1)!.day),
   );
-  const rows = data.history.get(exercise) ?? choices[0];
+  const weighted = demo && !exercise
+    ? choices.filter((sessions) => sessions.some((s) =>
+        s.day >= range.start && s.day <= range.end && s.sets.some((set) => (set.kg ?? 0) > 0)))
+    : [];
+  const rows = data.history.get(exercise) ??
+    weighted.find(([s]) => exerciseKey(s.name) === exerciseKey("Жим лёжа")) ??
+    weighted[0] ?? choices[0];
   const unit = {
     volume: "кг",
     sets: "подх.",

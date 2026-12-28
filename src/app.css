@@ -50,7 +50,7 @@ body {
 @media (min-width: 521px) and (max-height: 905px) {
   /* A modal dialog is in the top layer, outside the frame's transform. */
   #root,
-  .source dialog:modal {
+  :is(.source dialog, .durationDialog):modal {
     transform: scale(var(--frame-scale, 1));
   }
   body {
@@ -1057,7 +1057,7 @@ details[open] > .disclosure svg {
   max-height: 30vh;
   overflow: auto;
 }
-.source dialog {
+:is(.source dialog, .durationDialog) {
   width: min(370px, calc(100vw - 32px));
   max-height: min(842px, calc(100dvh - 32px));
   overflow: auto;
@@ -1069,7 +1069,7 @@ details[open] > .disclosure svg {
   padding: 18px;
   color: #f8f8f8;
 }
-.source dialog::backdrop {
+:is(.source dialog, .durationDialog)::backdrop {
   background: #000a;
 }
 .source dialog[open] {
@@ -1086,7 +1086,7 @@ details[open] > .disclosure svg {
   font-size: 16px;
   line-height: 1.4;
 }
-.source dialog p {
+:is(.source dialog, .durationDialog) p {
   color: #ffaaaa;
 }
 
