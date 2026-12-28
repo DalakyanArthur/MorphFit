@@ -677,10 +677,12 @@ function Summary({
   );
 }
 function Source({
+  voice,
   value,
   current,
   onSave,
 }: {
+  voice: boolean;
   value?: string;
   current: Exercise[];
   onSave: (value: string, parsed: Draft) => void;
@@ -718,7 +720,7 @@ function Source({
     try {
       if (input.trim().length > 6000)
         throw Error("Сократи текст или разбери запись по частям.");
-      const response = await api<Draft>("parse", { text: input.trim() });
+      const response = await api<Draft>("parse", { text: input.trim(), voice });
       highlight.current = response.issues?.[0]?.fragment || "";
       if (response.issues?.length || response.message)
         throw Error(response.message + " Тренировка не изменена.");
@@ -868,7 +870,8 @@ function App() {
   const [loaded, setLoaded] = useState(false);
   const [mic, setMic] = useState<Awaited<ReturnType<typeof record>>>();
   const [seconds, setSeconds] = useState(0);
-  const [transcript, setTranscript] = useState(false);
+  const [transcript, setTranscript] = useState(initial?.transcript ?? false);
+  const [voiceSource, setVoiceSource] = useState(initial?.voiceSource ?? false);
   const [recordingFrom, setRecordingFrom] = useState<Screen>("home");
   const [confirm, setConfirm] = useState(false);
   const [adding, setAdding] = useState<boolean>(initial?.adding || false);
@@ -933,6 +936,8 @@ function App() {
           time: Date.now(),
           adding,
           original,
+          transcript,
+          voiceSource,
           started,
           screen: screen === "recording" ? "text" : screen,
           text,
@@ -953,7 +958,7 @@ function App() {
         });
       activeKey.current = null;
     }
-  }, [screen, text, draft, key, note, adding, started, original]);
+  }, [screen, text, draft, key, note, adding, started, original, transcript, voiceSource]);
   useEffect(() => {
     if (!mic) return;
     const start = Date.now();
@@ -997,6 +1002,7 @@ function App() {
     setAdding(false);
     setMenu(-1);
     setOriginal("");
+    setVoiceSource(false);
     setText(value);
     setKey(crypto.randomUUID());
     setDraft(fresh());
@@ -1057,6 +1063,7 @@ function App() {
     if (source.length > 72100)
       throw Error("Сократи исходную запись перед добавлением упражнения.");
     setOriginal(source);
+    if (extraText && transcript) setVoiceSource(true);
     setDraft({
       ...draft,
       exercises: [...base, ...planned(exercises)],
@@ -1087,7 +1094,7 @@ function App() {
     task("parse", async () => {
       if (text.trim().length > 6000)
         throw Error("Сократи текст или разбери запись по частям.");
-      const d = await api<Draft>("parse", { text });
+      const d = await api<Draft>("parse", { text, voice: transcript });
       if (!d.exercises.some((e) => e.name))
         throw Error(
           d.message || "Не удалось разобрать упражнение. Уточни запись.",
@@ -1099,6 +1106,7 @@ function App() {
       } else {
         setStarted(Date.now());
         setOriginal(text.trim());
+        setVoiceSource(transcript);
         setText("");
         setDraft({
           title: d.title,
@@ -1185,6 +1193,7 @@ function App() {
   };
   const draftSource = (
     <Source
+      voice={voiceSource}
       current={draft.exercises}
       value={original}
       onSave={(value, parsed) => {
@@ -1435,7 +1444,7 @@ function App() {
             {waiting
               ? null
               : status.configured
-                ? "Текст может обрабатываться онлайн. Аудио остаётся на компьютере."
+                ? transcript ? "GigaChat проверит всю расшифровку. Аудио останется на компьютере." : "Неясные фрагменты могут обрабатываться онлайн."
                 : "Без ключа доступны простые записи по образцу и ручной ввод."}
           </p>
           <div className="push" />
@@ -1915,7 +1924,7 @@ function App() {
             <p>{status.configured ? "Включён" : "Выключен"}</p>
             <small>
               {status.configured
-                ? "Если часть записи непонятна, дневник отправляет этот фрагмент и нужные для разбора детали в GigaChat. Аудио остаётся на компьютере."
+                ? "GigaChat проверяет расшифровку голосовой записи целиком. При вводе текстом отправляются только неясные фрагменты с контекстом. Аудио остаётся на компьютере."
                 : "Дневник разбирает простые записи на компьютере. Если что-то останется непонятным, ты сможешь заполнить подходы вручную."}
             </small>
             {status.configured &&

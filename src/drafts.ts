@@ -8,6 +8,8 @@ const state = z.object({
   screen: z.enum(["text", "editor", "review"]),
   adding: z.boolean().default(false),
   original: z.string().optional(),
+  transcript: z.boolean().optional(),
+  voiceSource: z.boolean().optional(),
   text: z.string().default(""),
   note: z.string().default(""),
   draft: z.object({

@@ -1058,6 +1058,10 @@ details[open] > .disclosure svg {
   overflow: auto;
 }
 :is(.source dialog, .durationDialog) {
+  height: fit-content;
+  min-height: 0;
+  margin: auto;
+  align-content: start;
   width: min(370px, calc(100vw - 32px));
   max-height: min(842px, calc(100dvh - 32px));
   overflow: auto;
@@ -1073,8 +1077,14 @@ details[open] > .disclosure svg {
   background: #000a;
 }
 .source dialog[open] {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 16px;
+}
+.source dialog[open] > * {
+  flex: none;
+  min-width: 0;
+  margin: 0;
 }
 .source dialog textarea {
   width: 100%;
@@ -1093,11 +1103,14 @@ details[open] > .disclosure svg {
 .source dialog .row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: stretch;
+  align-items: center;
 }
 .source dialog .row button {
   font-size: 16px;
+  height: 56px;
   min-height: 56px;
+  padding: 0 6px;
+  line-height: 1.15;
 }
 @media (max-width: 380px) {
   .source dialog .row {
