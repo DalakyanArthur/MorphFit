@@ -1,4 +1,4 @@
-import { candidates, resolveChoice, semanticChoice } from "./names";
+import { candidates, resolveChoice } from "./names";
 import { anchoredParts, partition } from "./fragments";
 import { ambiguousLabel, catalog, known, normalizeName } from "../src/catalog";
 import { readFileSync, existsSync } from "node:fs";
@@ -18,7 +18,8 @@ import {
   tidySpeech,
 } from "../src/domain";
 
-export const retryHint="\nПовторная попытка. Проверь сокращения по контексту и exerciseSuggestions, id, дословность evidence, все числа и count. Если название всё ещё неоднозначно, задай один конкретный вопрос о недостающем отличии.";
+export const retryHint =
+  "\nПовторная попытка. Проверь сокращения по контексту и exerciseSuggestions, id, дословность evidence, все числа и count. При неоднозначности сохрани исходное название и подходы с catalogId=0 без вопроса.";
 export const prompt = readFileSync("prompts/workout.txt", "utf8");
 const shape = z.object({
   title: z.string(),
@@ -42,9 +43,12 @@ const chunk = z.object({
   question: z.string(),
   exercises: z.array(row),
 });
-export const jsonSchema = z.toJSONSchema(z.object({ fragments: z.array(chunk) }), {
-  target: "draft-7",
-});
+export const jsonSchema = z.toJSONSchema(
+  z.object({ fragments: z.array(chunk) }),
+  {
+    target: "draft-7",
+  },
+);
 delete jsonSchema.$schema;
 const api = "https://api.giga.chat/v1";
 const auth = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth";
@@ -62,18 +66,27 @@ export function settings(root: string) {
     .replace(/^Basic\s+/i, "");
   const model =
     env.GIGACHAT_MODEL || process.env.GIGACHAT_MODEL || "GigaChat-2-Pro";
-  const cap = (name:string, fallback:number, max:number) => {
+  const cap = (name: string, fallback: number, max: number) => {
     const n = Number(env[name] ?? process.env[name]);
-    return Number.isInteger(n) && n>=0 ? Math.min(n,max) : fallback;
+    return Number.isInteger(n) && n >= 0 ? Math.min(n, max) : fallback;
   };
-  const remote=process.env.MORPH_RELAY_URL;
-  const invite=process.env.MORPH_INVITE;
-  const relay=remote && invite ? {url:remote,invite}:null;
-  return { key, model,relay,configured:!!(relay||key), limits: {
-    daily:cap("ANALYSIS_USER_DAILY",5,1000), total:cap("ANALYSIS_GLOBAL_DAILY",20,10000),
-    chars:cap("ANALYSIS_INPUT_CHARS",4000,8000), tokens:cap("ANALYSIS_OUTPUT_TOKENS",1200,2400),
-    exercises:cap("ANALYSIS_EXERCISES",6,12), retries:cap("ANALYSIS_RETRIES",1,1),
-  } };
+  const remote = process.env.MORPH_RELAY_URL;
+  const invite = process.env.MORPH_INVITE;
+  const relay = remote && invite ? { url: remote, invite } : null;
+  return {
+    key,
+    model,
+    relay,
+    configured: !!(relay || key),
+    limits: {
+      daily: cap("ANALYSIS_USER_DAILY", 5, 1000),
+      total: cap("ANALYSIS_GLOBAL_DAILY", 20, 10000),
+      chars: cap("ANALYSIS_INPUT_CHARS", 4000, 8000),
+      tokens: cap("ANALYSIS_OUTPUT_TOKENS", 1200, 2400),
+      exercises: cap("ANALYSIS_EXERCISES", 6, 12),
+      retries: cap("ANALYSIS_RETRIES", 1, 1),
+    },
+  };
 }
 export class RemoteError extends Error {
   constructor(
@@ -188,6 +201,7 @@ function verifyRoles(source: string, sets: { kg: number; reps: number }[]) {
     )
       weights.add(n);
     else if (
+      !/^\s*(?:повторени[еяй]|раза?)\s+по\s+\d+\s+подход/.test(right) &&
       /^\s*(?:подход|сет|[а-я]+\s+по\s+\d|[хx×*]\s*\d|по\s+\d)/.test(right)
     )
       count += n;
@@ -218,8 +232,7 @@ function expandSets(item: z.infer<typeof chunk>) {
     return {
       ...e,
       sets: e.sets.flatMap(({ count, kg, reps }) => {
-        if (count < 1 || (total += count) > 20)
-          throw Error("count");
+        if (count < 1 || (total += count) > 20) throw Error("count");
         if (
           count > 1 &&
           !normalizeNumbers(e.evidence)
@@ -237,6 +250,15 @@ function expandSets(item: z.infer<typeof chunk>) {
   });
 }
 
+const draftRows = z
+  .array(
+    workoutSchema.shape.exercises.element.extend({
+      name: z.string().trim().max(80),
+    }),
+  )
+  .min(1)
+  .max(12);
+
 export function checkAnswer(
   data: unknown,
   text: string,
@@ -247,18 +269,38 @@ export function checkAnswer(
   const raw = shape.parse(data);
   // A retrospective note can be quoted at the start of the next row by ASR.
   // Move the entire quoted prefix, so evidence still matches the source.
-  for (let i = 1; i < raw.exercises.length; i++) {
-    const previous = raw.exercises[i - 1], current = raw.exercises[i];
+  for (let i = 1; !semantic && i < raw.exercises.length; i++) {
+    const previous = raw.exercises[i - 1],
+      current = raw.exercises[i];
     const note = current.note.trim();
-    if (!/^(?:последний подход|на последнем подходе|в последнем подходе)/i.test(note) ||
-        !canon(current.evidence).startsWith(canon(note)) || /\d/.test(note)) continue;
+    if (
+      !/^(?:последний подход|на последнем подходе|в последнем подходе)/i.test(
+        note,
+      ) ||
+      !canon(current.evidence).startsWith(canon(note)) ||
+      /\d/.test(note)
+    )
+      continue;
     const before = text.indexOf(previous.evidence);
-    const start = text.indexOf(current.evidence, before + previous.evidence.length);
-    if (before < 0 || start < 0 || previous.note || !current.evidence.startsWith(note) ||
-        !/^[\s,.;!—–-]*$/.test(text.slice(before + previous.evidence.length, start))) continue;
+    const start = text.indexOf(
+      current.evidence,
+      before + previous.evidence.length,
+    );
+    if (
+      before < 0 ||
+      start < 0 ||
+      previous.note ||
+      !current.evidence.startsWith(note) ||
+      !/^[\s,.;!—–-]*$/.test(
+        text.slice(before + previous.evidence.length, start),
+      )
+    )
+      continue;
     previous.evidence = text.slice(before, start + note.length);
     previous.note = note;
-    current.evidence = current.evidence.slice(note.length).replace(/^[\s,.;!—–-]+/, "");
+    current.evidence = current.evidence
+      .slice(note.length)
+      .replace(/^[\s,.;!—–-]+/, "");
     current.note = "";
   }
   if (mismatch(text) && raw.exercises.length) throw Error("count");
@@ -286,7 +328,9 @@ export function checkAnswer(
       )
         throw Error("evidence");
       quoted.push(evidence);
-      const verified = anchoredParts(evidence)?.flatMap(p => p.local) ?? localParse(evidence);
+      const verified =
+        anchoredParts(evidence)?.flatMap((p) => p.local) ??
+        localParse(evidence);
       const allowed = voice ? candidates(evidence) : choices;
       if (verified.length > 1 && verified.every((e) => known(e.name)))
         throw Error("coverage");
@@ -302,34 +346,43 @@ export function checkAnswer(
           )
         )
           throw Error("numbers");
-        name = e.name;
-        note = e.note;
+        if (!semantic) {
+          name = e.name;
+          note = e.note;
+        }
       } else {
         const normalized = normalizeNumbers(canon(evidence)).replace(
           /(\d),(\d+)\s*(кг|килограмм)/g,
           "$1.$2 $3",
         );
-        if (catalogId !== undefined && catalogId !== 0) {
-          if (semantic && !allowed.length) {
-            const label = name.trim();
-            name = semanticChoice(catalogId, label, evidence);
-            if (!known(label) && /^[а-яёa-z][а-яёa-z .-]{0,78}[а-яёa-z]$/i.test(label))
-              suggestedAlias = label;
-          } else name = resolveChoice(catalogId, evidence, allowed);
-        } else {
-          if (ambiguousLabel(name) || !supportedName(name, normalized))
+        if (!semantic) {
+          if (catalogId) name = resolveChoice(catalogId, evidence, allowed);
+          else if (ambiguousLabel(name) || !supportedName(name, normalized))
             throw Error("name");
-          if (catalogId === 0 && known(normalizeName(name))) {
-            const entry = allowed.find((c) => c.name === normalizeName(name));
-            if (!entry || !canon(evidence).includes(canon(name)))
-              throw Error("name");
-            name = resolveChoice(entry.id, evidence, allowed);
-          }
         }
         verifyRoles(normalized, sets);
       }
+      const selected = semantic && catalog.find((c) => c.id === catalogId);
+      if (semantic) {
+        const label = name.trim();
+        const quotedLabel = label && canon(evidence).includes(canon(label));
+        if (selected) {
+          if (
+            quotedLabel &&
+            !known(label) &&
+            /^[а-яёa-z][а-яёa-z .-]{0,78}[а-яёa-z]$/i.test(label)
+          )
+            suggestedAlias = label;
+          name = selected.name;
+        } else {
+          name = quotedLabel
+            ? label
+            : (verified[0]?.name ??
+              evidence.split(/\d/)[0].trim().slice(0, 80));
+        }
+      }
       return {
-        name: normalizeName(tidySpeech(name)),
+        name: selected ? selected.name : normalizeName(tidySpeech(name)),
         ...(suggestedAlias ? { suggestedAlias } : {}),
         note:
           canon(note) === canon(evidence) || canon(note) === canon(text)
@@ -342,7 +395,12 @@ export function checkAnswer(
       };
     },
   );
-  if (!raw.question.trim()) {
+  const nameOnly =
+    semantic &&
+    /(?:назван|какое упражнение|что за упражнение|каком положении|каким хватом)/i.test(
+      raw.question,
+    );
+  if (!raw.question.trim() || nameOnly) {
     if (exact.length > exercises.length && exact.every((e) => known(e.name)))
       throw Error("coverage");
     const remaining = canon(text);
@@ -351,7 +409,7 @@ export function checkAnswer(
       if (!uncovered.includes(canon(quote))) throw Error("coverage");
       if (voice) {
         const pos = uncovered.indexOf(canon(quote));
-        if (/\d/.test(uncovered.slice(0,pos))) throw Error("coverage");
+        if (/\d/.test(uncovered.slice(0, pos))) throw Error("coverage");
         uncovered = uncovered.slice(pos + canon(quote).length);
       } else uncovered = uncovered.replace(canon(quote), " ");
     }
@@ -363,8 +421,8 @@ export function checkAnswer(
       raw.title.trim().slice(0, 64) ||
       "Силовая тренировка",
     mode: "GigaChat",
-    exercises: workoutSchema.shape.exercises.parse(exercises),
-    message: raw.question,
+    exercises: draftRows.parse(exercises),
+    message: nameOnly ? "" : raw.question,
   };
 }
 export function fallback(text: string, message: string): Draft {
@@ -400,17 +458,31 @@ export function giga(root: string, request = fetch) {
     }
     return res.json();
   }
-  async function viaRelay(relay:{url:string,invite:string},task:string,input:string,until:number){
-    const url=new URL(relay.url);
-    if(url.protocol!=="https:"||url.username||url.password) throw Error("HTTPS required");
-    if(url.search||url.hash) throw Error("Invalid relay URL");
-    const endpoint = url.hostname === "functions.yandexcloud.net"
-      ? url.href.replace(/\/$/,"") + "?task=" + encodeURIComponent(task)
-      : url.href.replace(/\/$/,"") + "/v1/" + task;
-    const headers: Record<string,string> = { "Content-Type": "application/json" };
-    if (url.hostname === "functions.yandexcloud.net") headers["X-Morph-Invite"] = relay.invite;
+  async function viaRelay(
+    relay: { url: string; invite: string },
+    task: string,
+    input: string,
+    until: number,
+  ) {
+    const url = new URL(relay.url);
+    if (url.protocol !== "https:" || url.username || url.password)
+      throw Error("HTTPS required");
+    if (url.search || url.hash) throw Error("Invalid relay URL");
+    const endpoint =
+      url.hostname === "functions.yandexcloud.net"
+        ? url.href.replace(/\/$/, "") + "?task=" + encodeURIComponent(task)
+        : url.href.replace(/\/$/, "") + "/v1/" + task;
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (url.hostname === "functions.yandexcloud.net")
+      headers["X-Morph-Invite"] = relay.invite;
     else headers.Authorization = "Bearer " + relay.invite;
-    return send(endpoint,{method:"POST",headers,body:JSON.stringify({input})},until);
+    return send(
+      endpoint,
+      { method: "POST", headers, body: JSON.stringify({ input }) },
+      until,
+    );
   }
   async function authorize(key: string, until: number) {
     if (previousKey === key && token && Date.now() + 60000 < expires)
@@ -435,25 +507,65 @@ export function giga(root: string, request = fetch) {
     expires = Number(response.expires_at);
     return token;
   }
-  function completion(jwt:string, model:string, deadline:number, system:string,
-    input:string, schema:object, max_tokens:number) {
-    return send(api + "/chat/completions", {
-      method:"POST",
-      headers:{ Authorization:"Bearer "+jwt, "Content-Type":"application/json" },
-      body: JSON.stringify({ model,stream:false,max_tokens,temperature:0.1,
-        response_format:{type:"json_schema",schema,strict:true},
-        messages:[{role:"system",content:system},{role:"user",content:input}] }),
-    },deadline);
+  function completion(
+    jwt: string,
+    model: string,
+    deadline: number,
+    system: string,
+    input: string,
+    schema: object,
+    max_tokens: number,
+  ) {
+    return send(
+      api + "/chat/completions",
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + jwt,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          stream: false,
+          max_tokens,
+          temperature: 0.1,
+          response_format: { type: "json_schema", schema, strict: true },
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: input },
+          ],
+        }),
+      },
+      deadline,
+    );
   }
   return {
-    async analyze(config:ReturnType<typeof settings>, system:string,input:string,schema:object, deadline:number,onCall:()=>void) {
-      if(config.relay){onCall();return viaRelay(config.relay,'analysis',input,deadline)}
-      const jwt=await authorize(config.key,deadline);
+    async analyze(
+      config: ReturnType<typeof settings>,
+      system: string,
+      input: string,
+      schema: object,
+      deadline: number,
+      onCall: () => void,
+    ) {
+      if (config.relay) {
+        onCall();
+        return viaRelay(config.relay, "analysis", input, deadline);
+      }
+      const jwt = await authorize(config.key, deadline);
       onCall();
-      return completion(jwt,config.model,deadline,system,input,schema,config.limits.tokens);
+      return completion(
+        jwt,
+        config.model,
+        deadline,
+        system,
+        input,
+        schema,
+        config.limits.tokens,
+      );
     },
     async check() {
-      const { key, model,relay } = settings(root);
+      const { key, model, relay } = settings(root);
       if (!key && !relay)
         return {
           ok: false,
@@ -462,7 +574,7 @@ export function giga(root: string, request = fetch) {
         };
       try {
         const until = Date.now() + 12000;
-        if(relay)return await viaRelay(relay,'check','',until);
+        if (relay) return await viaRelay(relay, "check", "", until);
         const jwt = await authorize(key, until);
         const info = await send(
           api + "/models",
@@ -486,40 +598,58 @@ export function giga(root: string, request = fetch) {
       const transcript = text;
       text = expand(prepareSpeech(text));
       const parts = partition(text);
-      const pending = new Map<number, string>();
-      const completed = new Map<number, Draft>();
+      const pending = new Set<number>();
+
       const reasons = new Map<number, string>();
       let requests = 0;
       parts.forEach((p, id) => {
         if (!p.local.length) {
           const problem = mismatch(p.text);
           if (problem) reasons.set(id, problem);
-          else pending.set(id, p.text);
+          else pending.add(id);
         }
       });
       const title = workoutTitle(text) ?? "Силовая тренировка";
       const recover = (error = "") => {
-        const exercises = parts.flatMap(({ local }, id) =>
-          local.length
-            ? local
-            : (completed.get(id)?.exercises.filter((e) => e.name.trim()) ?? []),
-        );
+        for (const [id, part] of parts.entries()) {
+          if (part.local.length || mismatch(part.text)) continue;
+          let rows = localParse(part.text);
+          if (!rows.length) {
+            // Reuse the set grammar for an unfamiliar label or just a load.
+            const load = part.text.match(
+              /^([а-яёa-z -]{0,80}?)[,:—–\s]*(\d+(?:[.,]\d+)?\s*кг.*)$/i,
+            );
+            if (
+              load &&
+              !/план|хочу|завтра|буду|цель|вчера|вместо|не сделал/i.test(
+                load[1],
+              )
+            ) {
+              const parsed = localParse("Жим лёжа " + load[2]);
+              if (parsed.length === 1)
+                rows = [{ ...parsed[0], name: normalizeName(load[1]) }];
+            }
+          }
+          if (!rows.length || !draftRows.safeParse(rows).success) continue;
+          part.local = rows;
+
+          pending.delete(id);
+          reasons.delete(id);
+        }
+        const exercises = parts.flatMap((p) => p.local);
         const metrics = {
           local: parts.reduce((n, p) => n + p.local.length, 0),
-          remote: completed.size,
+          remote: 0,
           requests,
           elapsedMs: Date.now() - started,
         };
         const issues = parts.flatMap(({ text }, index) => {
-          const modelQuestion = completed.get(index)?.message.trim();
-          if (!pending.has(index) && !modelQuestion && !reasons.has(index))
-            return [];
+          if (!pending.has(index) && !reasons.has(index)) return [];
           return [
             {
               index,
               fragment: text,
-              reason:
-                modelQuestion || reasons.get(index) || issueText(text, error),
+              reason: reasons.get(index) || issueText(text, error),
             },
           ];
         });
@@ -535,25 +665,14 @@ export function giga(root: string, request = fetch) {
               i.reason,
           )
           .join(" ");
-        const question = Array.from(completed.values())
-          .map((d) => d.message)
-          .filter(Boolean)
-          .join(" ");
         if (!exercises.length)
           return {
-            ...(question
-              ? {
-                  mode: "GigaChat",
-                  title,
-                  message: question,
-                  exercises: [blank()],
-                }
-              : fallback(text, error)),
+            ...fallback(text, error),
             message: detail || error || "Уточни запись.",
             issues,
             metrics,
           };
-        if (!workoutSchema.shape.exercises.safeParse(exercises).success)
+        if (!draftRows.safeParse(exercises).success)
           return {
             mode: "Ручной ввод",
             title,
@@ -566,7 +685,7 @@ export function giga(root: string, request = fetch) {
           title,
           exercises,
           metrics,
-          mode: completed.size ? "GigaChat" : "Локальный разбор",
+          mode: "Локальный разбор",
           issues,
           message: [
             issues.length ? "Часть записи не удалось разобрать." : "",
@@ -576,170 +695,113 @@ export function giga(root: string, request = fetch) {
             .join(" "),
         };
       };
-      if (!voice && !pending.size) return recover();
-      if (parts.length > 12) return recover("Раздели запись на части.");
-      const { key, model,relay } = settings(root);
+      if (reasons.size) return recover();
+
+      const { key, model, relay } = settings(root);
       if (!key && !relay)
         return recover(
           "Уточни название упражнения и подходы. Онлайн-разбор не подключён.",
         );
       if (busy) return recover("Разбор уже идёт.");
-      if (voice) {
+      {
         // Keep local rows intact until the whole correction passes validation.
-        const local = parts.flatMap(p => p.local);
-        const complete = parts.every(p => p.local.length) &&
+        const local = parts.flatMap((p) => p.local);
+        const complete =
+          parts.every((p) => p.local.length) &&
           workoutSchema.shape.exercises.safeParse(local).success;
-        const draft = complete ? local.map(e => [e.name,e.sets.map(s=>[s.kg,s.reps]),e.note]) : undefined;
-        const suggestions = complete
-          ? catalog.filter(c=>local.some(e=>e.name===c.name)).map(({id,name})=>({id,name}))
-          : [];
-        const input = JSON.stringify({
-          voiceReview: true, draft,
+        const draft = local.length
+          ? local.map((e) => [
+              e.name,
+              e.sets.map((s) => [s.kg, s.reps]),
+              e.note,
+            ])
+          : undefined;
+        const payload = {
+          voiceReview: true,
+          source: voice ? "voice" : "text",
+          draft,
+          draftComplete: complete,
           ...(transcript !== text && { transcript }),
-          ...(!complete && {catalog:catalog.map(({id,name})=>[id,name])}),
-          fragments:[{id:0,text,exerciseSuggestions:suggestions}],
-        });
-        if (input.length > 18000) return recover("Раздели длинную запись на части.");
-        busy=true;
-        try {
-          const deadline=Date.now()+(complete?12000:40000);
-          const jwt=relay?"":await authorize(key,deadline);
-          requests++;
-          const response=relay?await viaRelay(relay,"parse",input,deadline):
-            await completion(jwt,model,deadline,prompt,input,jsonSchema,5200);
-          const [item]=z.array(chunk).length(1).parse(JSON.parse(response.choices[0].message.content).fragments);
-          if(item.id!==0 || item.exercises.length>12) throw Error("structure");
-          const confirmed = complete && !item.exercises.length && !item.question.trim();
-          const result = confirmed ? recover() : checkAnswer(
-            {title,question:item.question,exercises:expandSets(item)}, text, [], true, true);
-          if (!confirmed) {
-            if (complete && (result.exercises.length < local.length || result.message))
-              throw Error("coverage");
-            // Preserve explicit observations even when another exercise is unresolved.
-            for (const e of local) {
-              if (!e.note) continue;
-              const matches = result.exercises.filter(x => x.name === e.name);
-              if (matches.length !== 1) continue;
-              const owner = matches[0];
-              if (!owner.note) owner.note = e.note;
-              for (const other of result.exercises) {
-                if (other !== owner && canon(other.note) === canon(e.note) &&
-                    canon(text).split(canon(e.note)).length === 2) other.note = "";
-              }
-            }
-          }
-          return {...result,mode:"GigaChat",metrics:{local:local.length,remote:1,requests,elapsedMs:Date.now()-started}};
-        } catch(e) {
-          if(e instanceof RemoteError && e.status===401) expires=0;
-          return recover(userHint(e));
-        } finally {busy=false;}
-      }
-      const options = new Map(
-        Array.from(pending, ([id, source]) => [id, candidates(source)]),
-      );
-      busy = true;
-      try {
-        const until = Date.now() + 65000;
-        let correction = "";
-        for (let i = 0; i < 2; i++) {
-          try {
-            const deadline = Math.min(Date.now() + 40000, until);
-            const jwt = relay?'':await authorize(key, deadline);
-            requests++;
-            const input = 
-              JSON.stringify({
-                        ...(Array.from(pending.keys()).some(id => !options.get(id)?.length)
-                          ? { catalog: catalog.map(({id,name}) => [id, name]) } : {}),
-                        fragments: Array.from(pending, ([id, text]) => ({
-                          id,
-                          text,
-                          exerciseSuggestions: options.get(id),
-                        })),
-                      });
-            const answer=relay?await viaRelay(relay,i?'retry':'parse',input,deadline):await completion(jwt,model,deadline,prompt + correction,input,jsonSchema,5200);
-            let results: unknown[] = [];
-            try {
-              const data = JSON.parse(answer.choices[0].message.content);
-              if (Array.isArray(data?.fragments)) results = data.fragments;
-            } catch {
-              /* malformed response: retry pending fragments */
-            }
-            for (const [id, source] of pending) {
-              reasons.delete(id);
-              const matches = results.filter(
-                (item) =>
-                  item &&
-                  typeof item === "object" &&
-                  "id" in item &&
-                  item.id === id,
-              );
-              if (matches.length !== 1) continue;
-              try {
-                const item = chunk.parse(matches[0]);
-                if (item.exercises.length > 12) continue;
-                const exercises = expandSets(item);
-                const valid = checkAnswer(
-                  { title: "", question: item.question, exercises },
-                  source,
-                  options.get(id),
-                  true,
-                );
-                // Retry a clarification only if there is a concrete name to recheck.
-                if (
-                  i === 0 &&
-                  valid.message.trim() &&
-                  !exercises.length &&
-                  (options.get(id)?.length ||
-                    localParse(source).some((e) => ambiguousLabel(e.name)))
-                ) {
-                  reasons.set(id, valid.message.trim());
-                  continue;
-                }
-                completed.set(id, valid);
-                pending.delete(id);
-              } catch (issue) {
-                const code = issue instanceof Error ? issue.message : "";
-                if (code === "name")
-                  reasons.set(
-                    id,
-                    "Не удалось подтвердить название упражнения. Уточни его в записи.",
-                  );
-                if (code === "count")
-                  reasons.set(
-                    id,
-                    "Проверь количество подходов и список повторений.",
-                  );
-                if (["numbers", "roles", "weight", "reps"].includes(code))
-                  reasons.set(
-                    id,
-                    "Не удалось сопоставить вес и повторы. Укажи вес в кг и повторы отдельно.",
-                  );
-              }
-            }
-            if (!pending.size) return recover();
-            correction = retryHint;
-          } catch (e) {
-            if (e instanceof RemoteError && e.status === 401) expires = 0;
-            if (
-              i ||
-              (e instanceof RemoteError &&
-                e.status < 500 &&
-                ![401, 429].includes(e.status))
-            )
-              return recover(userHint(e));
-            const wait = Math.max(
-              350 + Math.random() * 250,
-              e instanceof RemoteError ? e.wait : 0,
-            );
-            if (Date.now() + wait + 1500 > until) return recover(userHint(e));
-            await new Promise((resolve) => setTimeout(resolve, wait));
-          }
+          catalog: catalog.map(({ id, name }) => [id, name]),
+          fragments: [{ id: 0, text, exerciseSuggestions: [] }],
+        };
+        let input = JSON.stringify(payload);
+        if (input.length > 18000) {
+          payload.draft = undefined;
+          payload.draftComplete = false;
+          input = JSON.stringify(payload);
         }
-        return recover(
-          "Не удалось подтвердить название или числа. Уточни упражнение, вес и повторы.",
-        );
-      } finally {
-        busy = false;
+        if (input.length > 18000)
+          return recover("Раздели длинную запись на части.");
+        busy = true;
+        try {
+          const deadline = Date.now() + (complete ? 12000 : 40000);
+          const jwt = relay ? "" : await authorize(key, deadline);
+          for (const task of ["parse", "retry"] as const) {
+            requests++;
+            const response = relay
+              ? await viaRelay(relay, task, input, deadline)
+              : await completion(
+                  jwt,
+                  model,
+                  deadline,
+                  prompt + (task === "retry" ? retryHint : ""),
+                  input,
+                  jsonSchema,
+                  5200,
+                );
+            try {
+              const [item] = z
+                .array(chunk)
+                .length(1)
+                .parse(
+                  JSON.parse(response.choices[0].message.content).fragments,
+                );
+              if (item.id !== 0 || item.exercises.length > 12)
+                throw Error("structure");
+              const confirmed =
+                payload.draftComplete &&
+                !item.exercises.length &&
+                !item.question.trim();
+              if (!confirmed && !item.exercises.length)
+                return recover(item.question);
+              const result = confirmed
+                ? recover()
+                : checkAnswer(
+                    {
+                      title,
+                      question: item.question,
+                      exercises: expandSets(item),
+                    },
+                    text,
+                    [],
+                    true,
+                    true,
+                  );
+
+              if (complete && result.message) return recover();
+              return {
+                ...result,
+                mode: "GigaChat",
+                metrics: {
+                  local: local.length,
+                  remote: 1,
+                  requests,
+                  elapsedMs: Date.now() - started,
+                },
+              };
+            } catch (error) {
+              if (complete || task === "retry" || Date.now() + 1500 >= deadline)
+                throw error;
+            }
+          }
+          return recover();
+        } catch (e) {
+          if (e instanceof RemoteError && e.status === 401) expires = 0;
+          return recover(userHint(e));
+        } finally {
+          busy = false;
+        }
       }
     },
   };

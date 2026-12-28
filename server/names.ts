@@ -124,16 +124,3 @@ export function resolveChoice(
   if (!item.variants.some((v) => grounded(words, v))) throw Error("name");
   return item.name;
 }
-
-// Semantic fallback only when lexical retrieval failed. An explicit qualifier
-// in the user's label must not disappear or turn into another variant.
-export function semanticChoice(id: number, label: string, quote: string) {
-  const item = index.find(e => e.id === id);
-  const words = features(label);
-  if (!item || !canon(quote).includes(canon(label)) ||
-      !words.size || (words.size === 1 && [...words].some(w => movements.has(w))) ||
-      !item.variants.some(v => [...words].every(w =>
-        (!distinctions.has(w) && !movements.has(w)) || v.has(w))))
-    throw Error("name");
-  return item.name;
-}
