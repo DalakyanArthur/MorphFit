@@ -34,6 +34,8 @@ body {
   overflow: hidden;
 }
 #root {
+  --bar-bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  --bar-height: 60px;
   position: relative;
   width: 402px;
   height: 874px;
@@ -78,7 +80,7 @@ main {
   height: 100%;
   width: 100%;
   padding: max(18px, env(safe-area-inset-top)) 16px
-    max(16px, env(safe-area-inset-bottom));
+    var(--bar-bottom);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
@@ -242,15 +244,24 @@ strong,
 button {
   overflow-wrap: anywhere;
 }
+/* The transformed phone frame anchors both bars. Reserve their space
+   in the scroll flow even when the last exercise is very short. */
+main:has(> nav, > .dock)::after {
+  content: "";
+  flex: 0 0 var(--bar-height);
+}
+main > nav,
+main > .dock {
+  position: fixed;
+  inset: auto 16px var(--bar-bottom);
+  height: var(--bar-height);
+}
 nav {
   background: #1d1d1e;
   border: 1px solid #444446;
   border-radius: var(--radius-pill);
   padding: 5px;
-  margin-top: auto;
   box-shadow: 0 8px 18px #0003;
-  position: sticky;
-  bottom: 10px;
 }
 nav button {
   color: #96969b;
@@ -900,7 +911,7 @@ button.exerciseName {
 }
 .editor > .finish {
   margin-top: 10px;
-  /* Together with the 14px flex gap, reserve 32px above the sticky dock. */
+  /* Together with the 14px flex gap, reserve 32px above the dock. */
   margin-bottom: 18px;
 }
 .editor > .finish .secondary {
@@ -915,9 +926,6 @@ button.exerciseName {
   flex: 2 1 0;
 }
 .dock {
-  position: sticky;
-  margin-top: auto;
-  bottom: 12px;
   padding: 6px;
   border-radius: var(--radius-pill);
   background: #343436ee;
@@ -1135,7 +1143,6 @@ header strong {
 }
 nav {
   z-index: 3;
-  bottom: 0;
 }
 nav button[aria-current] {
   gap: 7px;
@@ -1166,9 +1173,11 @@ nav button[aria-current] {
 .sets.editing button {
   height: 44px;
 }
-.dock,
 .primary.sticky {
   bottom: 0;
+}
+.dock,
+.primary.sticky {
   z-index: 1;
 }
 .editor {
