@@ -1484,7 +1484,8 @@ nav,
 
 .swipeSet {
   position: relative;
-  overflow: clip;
+  overflow-x: clip;
+  overflow-y: visible;
   touch-action: pan-y pinch-zoom;
   --shift: 0px;
 }
