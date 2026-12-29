@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { context } from "../server/analysisContext";
-import { analysis, validate } from "../server/analysis";
+import { analysis, validate, relayFacts } from "../server/analysis";
 import { giga } from "../server/giga";
 import type { Saved } from "../src/domain";
 
@@ -345,6 +345,11 @@ test("Демо: числовые факты для подтягиваний — 
     .all()
     .map((row) => JSON.parse(String(row.payload)));
   db.close();
+  const next = context(items, "3 месяца", shift(demoEnd, 1));
+  assert.equal(next.days, 36);
+  assert.ok(Object.keys(next.input.facts).length > 5);
+  assert.ok(relayFacts.safeParse(next.input.facts).success);
+  assert.throws(() => relayFacts.parse({ f7: next.input.facts.f0 }));
   const list = Object.values(context(items, "3 месяца", demoEnd).input.facts);
   assert.ok(list.length > 5);
   const facts = context(items, "3 месяца", demoEnd).input.facts;
