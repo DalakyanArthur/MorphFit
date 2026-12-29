@@ -837,6 +837,7 @@ function Source({
 function App() {
   const [initial] = useState(restore);
   const [screen, setScreen] = useState<Screen>(initial?.screen || "home");
+  const [minimized, setMinimized] = useState(initial?.screen === "home");
   const [from, setFrom] = useState<Screen>("home");
   const [text, setText] = useState<string>(initial?.text || "");
   const [draft, setDraft] = useState<Workout>(() => {
@@ -897,6 +898,7 @@ function App() {
   const last = items[0];
   const nav = ["home", "history", "progress", "settings"].includes(screen);
   const go = (s: Screen) => {
+    if (s === "editor") setMinimized(false);
     setMenu(-1);
     setChanges(undefined);
     setScreen(s);
@@ -936,12 +938,10 @@ function App() {
   }, []);
   const activeKey = useRef<string | null>(null);
   useEffect(() => {
-    if (
-      screen === "review" ||
-      screen === "text" ||
-      screen === "editor" ||
-      screen === "recording"
-    ) {
+    const snapshotScreen = screen === "recording" ? "text" :
+      screen === "review" || screen === "text" || screen === "editor" ? screen :
+      minimized ? "home" : null;
+    if (snapshotScreen) {
       activeKey.current = key;
       if (
         !persist({
@@ -951,7 +951,7 @@ function App() {
           transcript,
           voiceSource,
           started,
-          screen: screen === "recording" ? "text" : screen,
+          screen: snapshotScreen,
           text,
           draft,
           key,
@@ -970,7 +970,7 @@ function App() {
         });
       activeKey.current = null;
     }
-  }, [screen, text, draft, key, note, adding, started, original, transcript, voiceSource]);
+  }, [screen, minimized, text, draft, key, note, adding, started, original, transcript, voiceSource]);
   useEffect(() => {
     if (!mic) return;
     const start = Date.now();
@@ -1011,6 +1011,11 @@ function App() {
     go("result");
   }
   function start(value = "", voice = false) {
+    if (minimized) {
+      if (screen === "home" && draft.exercises.length < 12) extend(voice);
+      else go("editor");
+      return;
+    }
     setAdding(false);
     setMenu(-1);
     setOriginal("");
@@ -1187,7 +1192,7 @@ function App() {
   const back = () => {
     if (screen === "recording") {
       setMic(undefined);
-      if (recordingFrom === "editor") setAdding(false);
+      if (recordingFrom === "editor" || recordingFrom === "home") setAdding(false);
       go(recordingFrom);
     } else if (screen === "review") {
       setStarted(Date.now() - (draft.duration ?? 0) * 1000);
@@ -1197,7 +1202,8 @@ function App() {
       setText("");
       go("editor");
     } else if (screen === "editor") {
-      setConfirm(true);
+      setMinimized(true);
+      go("home");
     } else if (screen === "result") go(changes ? "result" : from);
     else if (screen === "text" && text) {
       setConfirm(true);
@@ -1313,8 +1319,17 @@ function App() {
       )}
       {screen === "home" && (
         <>
-          {slowData && <Skeleton view="home" />}
-          {loaded &&
+          {minimized ? (
+            <section className="card activeWorkout">
+              <small>Тренировка идёт</small>
+              <h2>{draft.title.trim() || "Силовая тренировка"}</h2>
+              <Live w={draft} started={started} />
+              <button className="primary" onClick={() => go("editor")}>
+                Продолжить
+              </button>
+            </section>
+          ) : slowData && <Skeleton view="home" />}
+          {!minimized && loaded &&
             (last ? (
               <section className="last">
                 <button
@@ -1344,9 +1359,9 @@ function App() {
                 <p>«Подтягивания 8, 7 и 6, последний подход тяжело»</p>
               </button>
             ))}
-          <section className="hero">
+          {(!minimized || draft.exercises.length < 12) && <section className="hero">
             <Wave />
-            <h2>Записать тренировку…</h2>
+            <h2>{minimized ? "Дополнить тренировку…" : "Записать тренировку…"}</h2>
             <div className="actions">
               <button
                 aria-label="Ввод текстом"
@@ -1368,6 +1383,7 @@ function App() {
                 aria-label="Ввести вручную"
                 className="round"
                 onClick={() => {
+                  if (minimized) return manual(true);
                   start();
                   manual();
                 }}
@@ -1375,7 +1391,7 @@ function App() {
                 <Plus />
               </button>
             </div>
-          </section>
+          </section>}
         </>
       )}
       {screen === "recording" && (
@@ -1784,7 +1800,7 @@ function App() {
             <button
               className="round"
               onClick={() => start()}
-              aria-label="Добавить тренировку"
+              aria-label={minimized ? "Продолжить тренировку" : "Добавить тренировку"}
             >
               <Plus />
             </button>
@@ -1796,7 +1812,7 @@ function App() {
               <h3>Здесь появятся тренировки</h3>
               <p>Запиши первую, чтобы возвращаться к своим результатам.</p>
               <button className="secondary" onClick={() => start()}>
-                Начать запись
+                {minimized ? "Продолжить тренировку" : "Начать запись"}
               </button>
             </div>
           )}

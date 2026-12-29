@@ -5,7 +5,7 @@ const state = z.object({
   time: z.number(),
   started: z.number(),
   key: z.uuid(),
-  screen: z.enum(["text", "editor", "review"]),
+  screen: z.enum(["text", "editor", "review", "home"]),
   adding: z.boolean().default(false),
   original: z.string().optional(),
   transcript: z.boolean().optional(),
