@@ -984,6 +984,10 @@ test("Черновик допускает незаполненные поля, �
     decodeDraft(JSON.stringify(d))?.draft.exercises[0].sets[0].kgEdited,
     true,
   );
+  const minimized = decodeDraft(JSON.stringify({ ...d, screen: "home" }));
+  assert.equal(minimized?.screen, "home");
+  assert.equal(minimized?.started, d.started);
+  assert.deepEqual(minimized?.draft, d.draft);
   assert.equal(decodeDraft("broken"), undefined);
   assert.equal(decodeDraft(JSON.stringify({ ...d, draft: {} })), undefined);
 });
