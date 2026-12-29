@@ -1,7 +1,7 @@
 import { randomInt, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { settings, giga, prompt, retryHint, jsonSchema } from "../../server/giga";
-import { analysisPrompt, schema } from "../../server/analysis";
+import { analysisPrompt, schema, relayFacts } from "../../server/analysis";
 import { yandexFetch } from "./transport";
 
 function response(statusCode: number, body: unknown) {
@@ -42,7 +42,7 @@ export async function handler(event: any, context: any) {
     const { input } = z.object({input:z.string().max(task === "analysis" ? 4000 : 18000)}).strict().parse(JSON.parse(raw));
     if (task !== "check") {
       const data = JSON.parse(input);
-      if (task === "analysis") z.record(z.string().regex(/^f[0-4]$/),z.object({text:z.string(),basis:z.string()})).parse(data.facts);
+      if (task === "analysis") relayFacts.parse(data.facts);
       else z.array(z.object({id:z.number().int(),text:z.string()})).min(1).max(40).parse(data.fragments);
     }
     const config = settings("/nonexistent-morph-config");
