@@ -332,7 +332,7 @@ function Lab() {
                     <>
                       <small>Название, инвентарь и хват</small>
                       {grade("v4", "naming")}
-                      <small>Подходы, вес, повторы и комментарии</small>
+                      <small>Подходы, вес, повторы и заметки</small>
                     </>
                   )}
                   {grade("v4", "score")}

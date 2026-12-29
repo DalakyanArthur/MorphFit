@@ -244,16 +244,19 @@ strong,
 button {
   overflow-wrap: anywhere;
 }
-/* The transformed phone frame anchors both bars. Reserve their space
-   in the scroll flow even when the last exercise is very short. */
-main:has(> nav, > .dock)::after {
+/* Reserve space for controls anchored to the phone frame. */
+main:has(> nav, > .dock, > .primary.sticky)::after {
   content: "";
   flex: 0 0 var(--bar-height);
 }
 main > nav,
-main > .dock {
+main > .dock,
+main > .primary.sticky {
   position: fixed;
   inset: auto 16px var(--bar-bottom);
+}
+main > nav,
+main > .dock {
   height: var(--bar-height);
 }
 nav {
@@ -526,9 +529,7 @@ nav button:hover {
   background: #303032;
 }
 .primary.sticky {
-  position: sticky;
-  bottom: 12px;
-  box-shadow: 0 8px 24px #14141680;
+  width: auto;
 }
 .tag {
   color: #a7cef0;
@@ -1188,9 +1189,6 @@ nav button[aria-current] {
 }
 .sets.editing button {
   height: 44px;
-}
-.primary.sticky {
-  bottom: 0;
 }
 .dock,
 .primary.sticky {

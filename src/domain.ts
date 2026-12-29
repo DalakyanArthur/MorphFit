@@ -112,7 +112,7 @@ export function workoutProblem(error: z.ZodError, w?: Workout): Problem {
   if (key === "duration")
     return { title, message: "Проверь длительность тренировки." };
   if (key === "comment")
-    return { title, message: "Сократи комментарий к тренировке." };
+    return { title, message: "Сократи заметку к тренировке." };
   if (key !== "exercises")
     return { title, message: "Проверь данные тренировки." };
   if (typeof i !== "number")
@@ -135,7 +135,7 @@ export function workoutProblem(error: z.ZodError, w?: Workout): Problem {
           : "Введи название упражнения.",
     };
   if (field === "note")
-    return { title: label, message: "Сократи комментарий к упражнению." };
+    return { title: label, message: "Сократи заметку к упражнению." };
   if (typeof j !== "number")
     return {
       title: label,
@@ -586,7 +586,7 @@ export function revisionConflict(current: Exercise[], parsed: Exercise[]) {
         return (
           "В новой записи нет упражнения «" +
           (old.name || "Без названия") +
-          "». При замене его подходы и комментарий будут удалены."
+          "». При замене его подходы и заметка будут удалены."
         );
       continue;
     }

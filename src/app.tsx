@@ -669,11 +669,11 @@ function Summary({
       )}
       {(update || w.comment) && (
         <>
-          <h3>Комментарий</h3>
+          <h3>Заметка</h3>
           {update ? (
             <textarea
               className="comment"
-              aria-label="Комментарий к тренировке"
+              aria-label="Заметка к тренировке"
               placeholder="Как прошла тренировка?"
               maxLength={500}
               value={w.comment ?? ""}
@@ -1895,7 +1895,7 @@ function App() {
               </label>
               <DurationFields time={changes.time} onChange={(time) => setChanges({...changes, time})} />
               <label>
-                <small>Комментарий к тренировке</small>
+                <small>Заметка к тренировке</small>
                 <textarea
                   maxLength={500}
                   placeholder="Как прошла тренировка?"
