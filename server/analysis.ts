@@ -28,6 +28,11 @@ delete schema.$schema;
 const version = hash(analysisPrompt + JSON.stringify(schema));
 // Model selects evidence and writes the interpretation. Only the server supplies
 // quantities, category, direction and confidence.
+function presentation(f: Fact, title: string) {
+  const prefix = f.heading + ": ";
+  const body = f.heading && title.includes(f.heading) && f.text.startsWith(prefix) ? f.text.slice(prefix.length) : f.text;
+  return { title, finding: body[0].toUpperCase() + body.slice(1) };
+}
 export function validate(data: unknown, facts: Record<string, Fact>) {
   const rows = z.object({ insights: z.array(z.unknown()).max(12) }).parse(data);
   const seen = new Set<string>();
@@ -65,7 +70,7 @@ export function validate(data: unknown, facts: Record<string, Fact>) {
       ? "высокая"
       : "умеренная";
     accepted.push({
-      title,
+      ...presentation(primary, title),
       explanation,
       refs,
       category: primary.category,
@@ -73,7 +78,6 @@ export function validate(data: unknown, facts: Record<string, Fact>) {
         ? "связь"
         : primary.signal,
       confidence,
-      finding: selected.map((f) => f.text).join(" "),
       evidence: selected.map((f) => f.basis),
     });
     [...refs, ...keys].forEach((k) => seen.add(k));
@@ -84,13 +88,12 @@ export function validate(data: unknown, facts: Record<string, Fact>) {
     if (accepted.length >= 4) break;
     if (seen.has(id)) continue;
     accepted.push({
-      title: f.category === "Вес и повторы" ? f.text.split(":")[0] : f.category,
+      ...presentation(f, f.heading || f.category),
       explanation: "",
       refs: [id],
       category: f.category,
       type: f.signal,
       confidence: f.confidence,
-      finding: f.text,
       evidence: [f.basis],
     });
   }
@@ -135,6 +138,7 @@ export function analysis(
       period,
       end,
       limits.exercises,
+      limits.chars,
     );
     const text = JSON.stringify(input),
       digest = hash(text);
@@ -291,7 +295,7 @@ export function analysis(
           usage,
         );
         status = "ready";
-        const latest = context(read(uid), period, end, limits.exercises);
+        const latest = context(read(uid), period, end, limits.exercises, limits.chars);
         return {
           ...base,
           days: latest.days,

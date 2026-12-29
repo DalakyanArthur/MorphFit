@@ -21,6 +21,7 @@ const date = (s: string) => s.slice(5).split("-").reverse().join(".");
 const span = (a: string, b: string) => date(a) + "–" + date(b);
 type Row = Session & { position: number; gap: number; weight: number };
 export type Fact = {
+  heading?: string;
   category: string;
   signal: string;
   confidence: string;
@@ -51,6 +52,7 @@ export function context(
   period: Period,
   end: string,
   limit = 6,
+  maxChars = 4000,
 ) {
   const data = buildHistory(items);
   const { start, length, prior } = windowFor(
@@ -182,7 +184,7 @@ export function context(
           b > a ? "рост" : "изменение",
           [name],
           name +
-            ": при одинаковом числе подходов типичная сумма повторений изменилась с " +
+            ": при том же числе подходов количество повторений за тренировку " + (b > a ? "выросло" : "снизилось") + " с " +
             a +
             " до " +
             b +
@@ -479,15 +481,16 @@ export function context(
           "изменение",
           [name],
           name +
-            ": тоннаж за занятие изменился с " +
+            ": тоннаж за тренировку " + (v2 > v1 ? "вырос" : "снизился") + " с " +
             v1 +
             " до " +
             v2 +
-            " кг, а расчётный максимум — с " +
-            median(first) +
-            " до " +
-            median(second) +
-            " кг.",
+            " кг. " +
+            (Math.abs(rate) < 3
+              ? "Расчётный максимум почти не изменился."
+              : "Расчётный максимум на одно повторение " +
+                (rate > 0 ? "вырос" : "снизился") + " с " +
+                median(first) + " до " + median(second) + " кг."),
           basis + " · медианы первых и последних " + k + " занятий",
           n,
           pct(v1, v2),
@@ -725,13 +728,45 @@ export function context(
           );
       }
   }
+
+  // Compare only recorded primary groups. Missing entries say nothing about preferences.
+  if (days >= 6) {
+    const totals = new Map<string, { sets: number; dates: Set<string> }>();
+    let total = 0;
+    for (const w of now) for (const entry of w.entries) {
+      total += entry.sets.length;
+      if (entry.group === "Прочее") continue;
+      const group = totals.get(entry.group) ?? { sets: 0, dates: new Set<string>() };
+      group.sets += entry.sets.length;
+      group.dates.add(w.day);
+      totals.set(entry.group, group);
+    }
+    const ranked = [...totals].sort((a,b) => b[1].sets - a[1].sets);
+    if (ranked.length >= 3 && ranked[0][1].sets > ranked[1][1].sets) {
+      const [leader, top] = ranked[0];
+      const [other, low] = ranked[ranked.length - 1];
+      if (top.dates.size >= 3) {
+        const contrastGroup = top.sets >= 1.5 * low.sets && low.sets < ranked[ranked.length - 2][1].sets;
+        candidates.push({
+          category: "Группы мышц", signal: "распределение", names: [],
+          heading: leader + " в фокусе",
+          text: "Больше всего подходов пришлось на группу «" + leader + "» — " + top.sets +
+            " из " + total + " (" + Math.round(100 * top.sets / total) + "%). " +
+            "Она встречалась в " + top.dates.size + " из " + days + " тренировочных дней." +
+            (contrastGroup ? " Для сравнения, на группу «" + other + "» пришлось " + low.sets + " подх." : ""),
+          basis: "Учитываем каждый выполненный подход один раз по основной группе мышц. Дни считаем по уникальным датам.",
+          confidence: "высокая", score: 15,
+        });
+      }
+    }
+  }
   const facts: Record<string, Fact> = {};
   const topics = new Set<string>(),
     selected = new Set<string>();
   const ranked = candidates.sort((a, b) => b.score - a.score);
   for (const fill of [false, true])
     for (const c of ranked) {
-      if (Object.keys(facts).length >= (fill ? 4 : 5)) break;
+      if (Object.keys(facts).length >= 7) break;
       if (
         (!fill && topics.has(c.category)) ||
         (fill && !c.names.length) ||
@@ -744,8 +779,15 @@ export function context(
       const { names, score, ...fact } = c;
       facts["f" + Object.keys(facts).length] = {
         ...fact,
+        ...(names.length === 1 && fact.text.startsWith(names[0]) ? { heading: names[0] } : {}),
         text: fact.text.replace(/(\d)\.(\d)/g, "$1,$2"),
       };
+      // Keep the strongest observations when the relay input budget is tight.
+      const ids = Object.keys(facts);
+      if (ids.length > 4 && JSON.stringify({period, start, end, facts}).length > Math.min(maxChars, 4000)) {
+        delete facts[ids[ids.length - 1]];
+        continue;
+      }
       topics.add(c.category);
       names.forEach((n) => selected.add(n));
       if (topics.size === 5) break;
