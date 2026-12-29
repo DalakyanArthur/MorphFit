@@ -35,7 +35,10 @@ export function anchoredParts(text: string): Part[] | undefined {
     const noteStart = tail.search(/(?:^|[\s,.;])(?:последний\s+(?:рабочий\s+)?подход|(?:на|в) последнем подходе|заметка|комментарий|тяжело|легко)(?![а-яё])/i);
     const note = noteStart < 0 ? "" : tail.slice(noteStart).replace(/^[\s,.;]+/, "");
     if (/\d|[?]|(?:вместо|пропустил|отменил)/i.test(note)) return;
-    const numbers = (noteStart < 0 ? tail : tail.slice(0, noteStart)).replace(/[\s.,;]+$/, "");
+    let numbers = (noteStart < 0 ? tail : tail.slice(0, noteStart)).replace(/[\s.,;]+$/, "");
+    // Only inherit the unit after an explicit weight/reps pair.
+    if (/^\d+(?:[.,]\d+)?\s*кг\s+на\s+\d+/i.test(numbers))
+      numbers = numbers.replace(/(,\s*(?:и\s+)?|\s+и\s+)(\d+(?:[.,]\d+)?)(?=\s+на\s+\d+)/gi, "$1$2 кг");
     const sets: Exercise["sets"] = [];
     let end = 0;
     for (const m of numbers.matchAll(pair)) {
@@ -128,6 +131,21 @@ function partitionSeries(text: string): Part[] {
   const result: Part[] = [];
   for (const group of groups) {
     const prev = result.at(-1)?.local.at(-1);
+    if (prev && /^в следующий раз\s+/i.test(group) && !/\d/.test(group) &&
+        !group.match(labels) && !startsKnown.test(group)) {
+      prev.note = [prev.note, group].filter(Boolean).join(". ");
+      result.at(-1)!.text += ". " + group;
+      continue;
+    }
+    const loadOnly = group.match(/^(?:и\s+ещ[её]\s+)?([а-яёa-z -]+?)[,:—–\s]+(\d+(?:[.,]\d+)?)\s*кг\s+(?:в|на)\s+(?:одну|каждую)\s+руку$/i);
+    if (loadOnly && (exactName(loadOnly[1]) || /^(?:жим|тяга|разводка|махи) гантел[а-яё]*$/i.test(loadOnly[1]))) {
+      result.push({ text: group, local: [{
+        name: exactName(loadOnly[1]) || loadOnly[1],
+        sets: [{ kg: Number(loadOnly[2].replace(",", ".")), reps: null, done: false }],
+        note: "",
+      }] });
+      continue;
+    }
     const weights = new Set(prev?.sets.map((s) => s.kg));
     const kg = prev?.sets[0].kg;
     // Resolve an explicit reference only when all preceding sets agree.

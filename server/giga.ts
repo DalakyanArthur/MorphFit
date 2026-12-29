@@ -215,6 +215,16 @@ function verifyRoles(source: string, sets: { kg: number; reps: number }[], seman
         const value = Number(target[1]);
         repeatBudget.set(value, (repeatBudget.get(value) ?? 0) + n - 1);
       } else unassigned += n - 1;
+    } else if (
+      semantic && sets.some(s => s.kg === n) &&
+      !/^\s*(?:повт|раз(?:а)?(?![а-я]))/.test(right) &&
+      !/(?:^|\s)(?:на|по|повторений|повторов|повторы)\s*$|[×хx*]\s*$/.test(left) &&
+      (sets.some(s => s.reps !== -1) || !weights.size) &&
+      (!sets.some(s => s.reps === n) || /^\s*на\s+\d/.test(right))
+    ) {
+      // An unlabelled load may inherit the unit from context. Never manufacture
+      // a value, or turn an explicitly labelled repetition into a load.
+      weights.add(n);
     } else {
       reps.add(n);
       mentions.set(n, (mentions.get(n) ?? 0) + 1);
@@ -625,8 +635,16 @@ export function giga(root: string, request = fetch) {
         }
       });
       const title = workoutTitle(text) ?? "Силовая тренировка";
+      const accepted = new Map<number, Draft["exercises"]>();
       const recover = (error = "") => {
         for (const [id, part] of parts.entries()) {
+          const remote = accepted.get(id);
+          if (remote) {
+            part.local = remote;
+            pending.delete(id);
+            reasons.delete(id);
+            continue;
+          }
           if (part.local.length || mismatch(part.text)) continue;
           let rows = localParse(part.text);
           if (!rows.length) {
@@ -653,8 +671,8 @@ export function giga(root: string, request = fetch) {
         }
         const exercises = parts.flatMap((p) => p.local);
         const metrics = {
-          local: parts.reduce((n, p) => n + p.local.length, 0),
-          remote: 0,
+          local: parts.reduce((n, p, i) => n + (accepted.has(i) ? 0 : p.local.length), 0),
+          remote: accepted.size,
           requests,
           elapsedMs: Date.now() - started,
         };
@@ -700,7 +718,7 @@ export function giga(root: string, request = fetch) {
           title,
           exercises,
           metrics,
-          mode: "Локальный разбор",
+          mode: accepted.size ? "GigaChat + локальный разбор" : "Локальный разбор",
           issues,
           message: [
             issues.length ? "Часть записи не удалось разобрать." : "",
@@ -778,6 +796,25 @@ export function giga(root: string, request = fetch) {
                 !item.question.trim();
               if (!confirmed && !item.exercises.length)
                 return recover(item.question);
+              // Keep independently verified rows if the full response fails.
+              // Only substitute complete, unambiguous spans in original order.
+              if (!confirmed && parts.length > 1) {
+                const key = (s: string) => canon(s).replace(/[.!;,]+$/, "").trim();
+                for (const [i, part] of parts.entries()) {
+                  const span = key(part.text);
+                  if (!span || parts.filter(p => key(p.text) === span).length !== 1) continue;
+                  const matches = item.exercises.filter(e => key(e.evidence) === span);
+                  if (matches.length !== 1) continue;
+                  try {
+                    const exercises = expandSets({ ...item, exercises: matches });
+                    const checked = checkAnswer({ title, question: "", exercises },
+                      matches[0].evidence, [], true, true);
+                    accepted.set(i, checked.exercises);
+                  } catch {
+                    // This span still needs a retry or the local parser.
+                  }
+                }
+              }
               // Numeric coverage alone cannot catch a dropped, unfilled exercise.
               // Match its source span, not the ID or name chosen by GigaChat.
               if (!confirmed && parts.some(p => p.labelOnly)) {
