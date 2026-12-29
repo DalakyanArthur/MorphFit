@@ -30,6 +30,12 @@ import {
   total,
   workoutSchema,
 } from "../src/domain";
+test("Жим гантели лежа в списке без подходов сохраняет ID жима гантелей", () => {
+  const phrase = "Подтягивания, жим гантели лежа, приседания в Смите.";
+  assert.deepEqual(localParse(phrase), localParse(phrase.replace("гантели лежа", "гантелей лёжа")));
+  assert.equal(localParse(phrase)[1].name, "Жим гантелей лёжа");
+  assert.equal(exerciseKey("жим гантели лежа"), "mf:5");
+});
 test("Объём упражнения обновляется по отметкам, 1ПМ появляется после последней", () => {
   const e = {
     name: "Жим лёжа",

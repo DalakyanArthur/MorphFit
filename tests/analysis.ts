@@ -346,7 +346,18 @@ test("Демо: числовые факты для подтягиваний — 
     .map((row) => JSON.parse(String(row.payload)));
   db.close();
   const list = Object.values(context(items, "3 месяца", demoEnd).input.facts);
-  assert.ok(list.length >= 4);
+  assert.ok(list.length > 5);
+  const facts = context(items, "3 месяца", demoEnd).input.facts;
+  assert.ok(JSON.stringify(facts).length < 4000);
+  assert.ok(list.some(f => f.category === "Группы мышц" && f.text.includes("150 из 542")));
+  const model = validate({insights: [
+    {title: "Прогресс в жиме", explanation: "Прибавка видна сразу по двум показателям.", refs: ["f3"]},
+    {title: "Ноги лидируют", explanation: "На эту группу приходится больше всего подходов.", refs: ["f0"]},
+  ]}, facts);
+  assert.deepEqual(model.slice(0,2).map(i => i.title), ["Прогресс в жиме", "Ноги лидируют"]);
+  assert.equal(model[0].finding, facts.f3.text);
+  assert.equal(model[2].explanation, "");
+  assert.equal(model[2].title, facts.f1.heading);
   assert.ok(
     Object.keys(context(items, "Месяц", demoEnd).input.facts).length >= 4,
   );
