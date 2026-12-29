@@ -267,6 +267,75 @@ function Live({ w, started }: { w: Workout; started: number }) {
     </div>
   );
 }
+function SwipeSet({ children, number, checked, remove }: {
+  children: React.ReactNode; number: number; checked: boolean; remove: () => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const drag = useRef<{ id: number; x: number; y: number; moving: boolean } | null>(null);
+  const swiped = useRef(false);
+  useEffect(() => {
+    if (!open) return;
+    function outside(e: Event) {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside);
+    };
+  }, [open]);
+  function finish() {
+    drag.current = null;
+    box.current?.style.removeProperty("--shift");
+    box.current?.classList.remove("dragging");
+  }
+  return (
+    <div ref={box} className={"swipeSet" + (open ? " revealed" : "")}
+      onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}>
+      <div className={"sets" + (checked ? " checked" : "")}
+        onPointerDown={e => {
+          if (!e.isPrimary || e.button !== 0) return;
+          swiped.current = false;
+          drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moving: false };
+        }}
+        onPointerMove={e => {
+          const start = drag.current;
+          if (!start || start.id !== e.pointerId) return;
+          const dx = e.clientX - start.x, dy = e.clientY - start.y;
+          if (!start.moving) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) < 7) return;
+            if (Math.abs(dy) >= Math.abs(dx)) return finish();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            start.moving = swiped.current = true;
+            box.current?.classList.add("dragging");
+          }
+          const scale = e.currentTarget.getBoundingClientRect().width / e.currentTarget.offsetWidth;
+          const shift = Math.max(-48, Math.min(0, (open ? -48 : 0) + dx / scale));
+          box.current?.style.setProperty("--shift", shift + "px");
+        }}
+        onPointerUp={e => {
+          const start = drag.current;
+          if (start?.id !== e.pointerId) return;
+          if (start.moving) setOpen(e.clientX - start.x < (open ? 18 : -18));
+          finish();
+        }}
+        onPointerCancel={finish}
+        onClickCapture={e => {
+          if (swiped.current && e.detail) { e.preventDefault(); e.stopPropagation(); }
+          else setOpen(false);
+        }}
+      >{children}</div>
+      <button className="deleteSet" aria-label={"Удалить подход " + number}
+        onFocus={() => setOpen(true)}
+        onClick={() => { setOpen(false); remove(); }}>
+        <Trash2 size={19} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 function ExerciseTotals({ ex }: { ex: Exercise }) {
   if (!ex.sets.length || ex.sets.some((s) => !s.done || !validReps(s.reps)))
     return null;
@@ -1475,8 +1544,10 @@ function App() {
             {waiting
               ? null
               : status.configured
-                ? transcript ? "GigaChat проверит всю расшифровку. Аудио останется на компьютере." : "GigaChat получит текст записи целиком."
-                : "Без ключа доступны простые записи по образцу и ручной ввод."}
+                ? transcript
+                  ? "Аудио останется на устройстве"
+                  : "Отправим текст в GigaChat, чтобы выделить упражнения и подходы."
+                : "Попробуй один из примеров или заполни тренировку вручную."}
           </p>
           <div className="push" />
           <button className="secondary" onClick={() => manual(adding)}>
@@ -1566,13 +1637,16 @@ function App() {
                 <small>Повторы</small>
               </div>
               {ex.sets.map((s, j) => (
-                <div
-                  className={
-                    "sets " +
-                    (s.done !== false ? "checked " : "") +
-                    (menu === i ? "editing" : "")
-                  }
-                  key={j}
+                <SwipeSet key={j} number={j + 1} checked={s.done !== false}
+                  remove={() => {
+                    setError(null);
+                    change(i, {
+                      ...ex,
+                      sets: ex.sets.length === 1
+                        ? [{ kg: null, reps: null, done: false, kgEdited: true, repsEdited: true }]
+                        : ex.sets.filter((_, k) => k !== j),
+                    });
+                  }}
                 >
                   <span>{j + 1}</span>
                   <input
@@ -1654,21 +1728,7 @@ function App() {
                   >
                     <span>{s.done !== false && <Check size={18} />}</span>
                   </button>
-                  {menu === i && (
-                    <button
-                      aria-label={"Удалить подход " + (j + 1)}
-                      disabled={ex.sets.length === 1}
-                      onClick={() =>
-                        change(i, {
-                          ...ex,
-                          sets: ex.sets.filter((_, k) => k !== j),
-                        })
-                      }
-                    >
-                      <X size={16} />
-                    </button>
-                  )}
-                </div>
+                </SwipeSet>
               ))}
               <ExerciseTotals ex={ex} />
               {(ex.note.trim() || commentIndex === i) && (

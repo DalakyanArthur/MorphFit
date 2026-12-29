@@ -517,6 +517,7 @@ nav button:hover {
   gap: 6px;
 }
 .chips button {
+  font-weight: 400;
   flex-direction: column;
   gap: 2px;
   letter-spacing: -0.2px;
@@ -831,9 +832,6 @@ button.exerciseName {
 }
 .sets {
   grid-template-columns: 52px 1fr 1fr 40px;
-}
-.sets.editing {
-  grid-template-columns: 40px 1fr 1fr 40px 22px;
 }
 .sets .toggle span {
   width: 34px;
@@ -1205,12 +1203,6 @@ nav button[aria-current] {
 .sets {
   grid-template-columns: 52px 1fr 1fr 44px;
 }
-.sets.editing {
-  grid-template-columns: 40px 1fr 1fr 44px 44px;
-}
-.sets.editing button {
-  height: 44px;
-}
 .dock,
 .primary.sticky {
   z-index: 1;
@@ -1488,4 +1480,32 @@ nav,
 }
 .diaryMode .primary {
   padding-inline: 10px;
+}
+
+.swipeSet {
+  position: relative;
+  overflow: clip;
+  touch-action: pan-y pinch-zoom;
+  --shift: 0px;
+}
+.swipeSet.revealed { --shift: -48px; }
+.swipeSet .sets, .swipeSet .deleteSet {
+  transform: translateX(var(--shift));
+}
+.swipeSet .deleteSet {
+  position: absolute;
+  left: calc(100% + 4px);
+  top: 0;
+  width: 44px;
+  height: 100%;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: #ff7777;
+  background: transparent;
+  border-radius: var(--radius-pill);
+}
+.swipeSet .deleteSet:hover { background: #ff77771a; }
+@media (prefers-reduced-motion: no-preference) {
+  .swipeSet:not(.dragging) > * { transition: transform 180ms ease-out; }
 }
