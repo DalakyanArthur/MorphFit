@@ -1,0 +1,17 @@
+name: morph-relay
+services:
+  relay:
+    build:
+      context: .
+      target: relay
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4320:4320"
+    volumes:
+      - quota:/data
+      - ./private/relay.env:/run/relay/.env:ro
+      - ./private/ca.pem:/run/ca.pem:ro
+    environment:
+      NODE_EXTRA_CA_CERTS: /run/ca.pem
+volumes:
+  quota:

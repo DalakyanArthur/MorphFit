@@ -99,12 +99,17 @@
 #root .search .pTrigger {
   justify-content: flex-start;
   background: none;
-  font-size: 22px;
-  line-height: 1.2;
+  font-size: 18px;
+  line-height: 1.3;
   padding: 0 0 10px;
   border-bottom: 1px solid #ffffff12;
   border-radius: 0;
   gap: 6px;
+}
+#root .search .pTrigger span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 .pPicker .pMenu {
   left: 0;
@@ -122,8 +127,16 @@
 }
 .pPicker.search .pMenu {
   width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
-.pMenu input {
+.pPicker.search .pMenu textarea {
+  flex: none;
+  position: static;
+  max-height: min(96px, 22dvh);
+}
+.pMenu textarea {
   background: #303033;
   width: 100%;
   padding: 12px;

@@ -404,14 +404,28 @@ function weightSeries(part: string): Exercise | undefined {
   return { name, sets, note: "" };
 }
 export function localParse(raw: string): Exercise[] {
-  const extra = raw.match(/(?:^|[\s.,;])добавь(?:те)?\s+(?:ещ[её]\s+)?(?:(второй|третий|четв[её]ртый|пятый|шестой|\d+)(?:-?й)?\s+)?подход\s+(?:на|по)\s+(\d+)(?:\s+(?:повторени[еяй]|раза?))?[.! ]*$/i);
+  // Keep the observation after the explicit rep count as free text.
+  // A new number or sentence can start another set or exercise.
+  const correction = raw.match(/[,.;\s]+последний\s+подход[\s:—–-]+(?:на\s+)?(\d+)\s*(?:повторени[еяй]|раза?|повт\.?)(?:[,\s:—–-]+([^\d.!?;\n]+?))?[.!? ]*$/i);
+  if (correction) {
+    const base = raw.slice(0, correction.index);
+    if (/последний\s+подход/i.test(base)) return [];
+    const rows = localParse(base);
+    const last = rows.at(-1);
+    if (!last) return [];
+    last.sets[last.sets.length - 1].reps = Number(correction[1]);
+    if (correction[2]?.trim()) last.note = "Последний подход — " + correction[2].trim();
+    return workoutSchema.shape.exercises.safeParse(rows).success ? rows : [];
+  }
+  const extra = raw.match(/(?:^|[\s.,;])добавь(?:те)?\s+(?:ещ[её]\s+)?(?:(второй|третий|четв[её]ртый|пятый|шестой|\d+)(?:-?й)?\s+)?подход\s+(?:на|по)\s+(\d+)(?:\s+(?:повторени[еяй]|раза?))?[.! ]*$/i)
+    ?? raw.match(/[\s,;]+(?:и\s+)?(дополнительн(?:ые|ых|о)|ещ[её]|плюс)\s+(\d+)\s+(?:повторени[еяй]|раза?)[.! ]*$/i);
   if (extra) {
     const base = raw.slice(0, extra.index).trim();
     if (!base || (base.match(/добавь/gi)?.length ?? 0) >= 20) return [];
     const rows = localParse(base);
     const last = rows.at(-1);
     if (!last) return [];
-    const word = extra[1]?.toLowerCase().replace("ё","е");
+    const word = /добавь/i.test(extra[0]) ? (extra[1] ?? "").toLowerCase().replace("ё","е") : "";
     const ordinal = Number(word) || ["", "первый","второй","третий","четвертый","пятый","шестой"].indexOf(word);
     if (word && ordinal !== last.sets.length + 1) return [];
     const kg = last.sets[0].kg;

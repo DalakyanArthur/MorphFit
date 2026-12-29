@@ -124,6 +124,17 @@ main > * {
 input,
 textarea {
   caret-color: #a9d8fa;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+textarea.growingField {
+  field-sizing: content;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  line-height: 1.35;
+  overflow-x: hidden;
+  resize: none;
 }
 #root button {
   font-size: 16px;
@@ -871,7 +882,7 @@ button.exerciseName {
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
-.aliasForm :is(input, select) {
+.aliasForm :is(textarea, select) {
   color-scheme: dark;
   min-width: 0;
   width: 100%;
@@ -1382,16 +1393,26 @@ nav,
 .choiceDialog .exerciseChoice {
   margin: 0;
 }
-.exerciseChoice input {
+.exerciseChoice textarea {
   background: #323234;
   padding: 12px;
   border-radius: var(--radius-field);
   font-size: 16px;
 }
+#root .exerciseResults button {
+  font-weight: 400;
+}
+.exerciseResults {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 28px 40px;
+  --edges: linear-gradient(to bottom, transparent, black var(--fade-top, 0px),
+    black calc(100% - var(--fade-bottom, 0px)), transparent);
+  -webkit-mask-image: var(--edges);
+  mask-image: var(--edges);
+}
 .choiceList {
   max-height: 192px;
-  overflow: auto;
-  overscroll-behavior: contain;
 }
 .choiceList button {
   width: 100%;
@@ -1429,9 +1450,8 @@ nav,
   min-height: 48px;
   font-size: 16px;
 }
-.editWorkout textarea {
+.editWorkout textarea.comment {
   min-height: 128px;
-  resize: vertical;
 }
 .editWorkout fieldset {
   margin: 0;

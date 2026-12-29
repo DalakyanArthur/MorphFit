@@ -1095,7 +1095,7 @@ test("Проверка ролей различает разговорный об
   );
   assert.equal(result.exercises[0].sets.length, 2);
 });
-test("Явный конфликт количества не отправляется в модель даже с ключом", async (t) => {
+test("При конфликте количества сначала пробуем модель, при сбое сохраняем понятную часть", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "morph-mismatch-"));
   t.after(() => rmSync(root, { recursive: true }));
   writeFileSync(join(root, ".env"), "GIGACHAT_CREDENTIALS=test-only");
@@ -1104,7 +1104,7 @@ test("Явный конфликт количества не отправляет
     calls++;
     throw Error();
   }).parse("Жим лёжа 60 кг 2 по 8. Подтягивания 3 подхода 8 7");
-  assert.equal(calls, 0);
+  assert.equal(calls, 1);
   assert.equal(d.exercises.length, 1);
   assert.equal(d.issues?.length, 1);
   assert.match(d.message, /Подтягивания/);
@@ -1550,6 +1550,116 @@ test("Демо: независимые базы, записи, синонимы,
     db.close();return owner;
   });
   assert.notEqual(owners[0],owners[1]);
+});
+test("Без GigaChat уточнение последнего подхода меняет повторы внутри серии", async () => {
+  const result = await giga("unused", async () => { throw Error("offline"); }).parse(
+    "Жим штанги — 60 кг, 3 подхода по 8, последний подход — 4 повторения очень тяжело", undefined, true);
+  assert.equal(result.message, "");
+  assert.deepEqual(result.exercises[0].sets.map(s => [s.kg,s.reps]), [[60,8],[60,8],[60,4]]);
+  assert.match(result.exercises[0].note, /очень тяжело/);
+});
+test("Произвольная заметка после уточнения повторов сохраняется при сбое и при проверке ответа", async t => {
+  const root = mkdtempSync(join(tmpdir(), "morph-note-"));
+  t.after(() => rmSync(root, {recursive:true}));
+  writeFileSync(join(root, ".env"), "GIGACHAT_CREDENTIALS=test-only");
+  const client = giga(root,async () => { throw new TypeError("offline"); });
+  for (const note of ["очень тяжело далось", "сделал с паузой внизу"]) {
+    const evidence = "Жим штанги 60 кг, 3 подхода по 10 повторений, последний подход — 4 повторения " + note;
+    const result = await client.parse(evidence,undefined,true);
+    assert.equal(result.message,"");
+    const [row] = result.exercises;
+    assert.deepEqual(row.sets.map(s=>[s.kg,s.reps]),[[60,10],[60,10],[60,4]]);
+    assert.equal(row.note,"Последний подход — "+note);
+    const checked = checkAnswer({title:"",question:"",exercises:[
+      {name:"Жим штанги",catalogId:0,evidence,note,sets:row.sets}
+    ]},evidence,[],true,true);
+    assert.equal(checked.exercises[0].note,note);
+  }
+});
+test("После заметки каждое название без чисел создаёт пустой подход", async () => {
+  const client = giga("unused",async () => { throw Error("offline"); });
+  for (const join of [", потом ", ". Затем ", " ", ", "]) {
+    const text = "Жим штанги 60 кг 3 по 10, последний подход 4 повторения очень тяжело далось" + join + "подтягивания и отжимания на брусьях";
+    const result = await client.parse(text,undefined,true);
+    assert.equal(result.message,"",text);
+    const [press,...rest] = result.exercises;
+    assert.deepEqual(press.sets.map(s=>s.reps),[10,10,4]);
+    assert.equal(press.note,"Последний подход — очень тяжело далось");
+    assert.deepEqual(rest.map(e=>e.name),["Подтягивания","Отжимания на брусьях"]);
+    for (const e of rest) assert.deepEqual(e.sets,[{kg:null,reps:null,done:false}]);
+  }
+  const mixed = await client.parse("Жим лёжа 60 кг на 8 последний подход тяжело подтягивания и отжимания присед 80 кг 3 по 6");
+  assert.deepEqual(mixed.exercises.map(e=>e.name),["Жим лёжа","Подтягивания","Отжимания","Приседания"]);
+  assert.equal(mixed.exercises[3].sets.length,3);
+  const comparison = await client.parse("Жим лёжа 60 кг на 8, заметка сложнее чем отжимания");
+  assert.equal(comparison.exercises.length,1);
+  assert.match(comparison.exercises[0].note,/чем отжимания/);
+});
+test("Модель получает всю заметку и список, пропущенная карточка восстанавливается локально", async t => {
+  const root = mkdtempSync(join(tmpdir(), "morph-boundary-"));
+  t.after(() => rmSync(root, {recursive:true}));
+  writeFileSync(join(root, ".env"), "GIGACHAT_CREDENTIALS=test-only");
+  const first = "Жим лёжа 60 кг на 8 последний подход тяжело";
+  const text = first + " потом подтягивания и отжимания";
+  const sent: string[] = [];
+  const client = giga(root,async (url, init) => {
+    if (String(url).includes("oauth"))
+      return Response.json({access_token:"test",expires_at:Date.now()+3600000});
+    const body = JSON.parse(JSON.parse(String(init?.body)).messages[1].content);
+    sent.push(body.fragments[0].text);
+    const exercises = [
+      {name:"Жим лёжа", catalogId:5, evidence:first,note:"тяжело",sets:[{kg:60,reps:8,count:1}]},
+      {name:"подтягивания",catalogId:25,evidence:"подтягивания",note:"",sets:[{kg:-1,reps:-1,count:1}]},
+      {name:"отжимания",catalogId:14,evidence:"отжимания",note:"",sets:[{kg:-1,reps:-1,count:1}]},
+    ];
+    if (sent.length === 2) exercises.pop();
+    const content = JSON.stringify({fragments:[{id:0,question:"",exercises}]});
+    return Response.json({choices:[{message:{content}}]});
+  });
+  const accepted = await client.parse(text,undefined,true);
+  assert.equal(accepted.mode,"GigaChat");
+  assert.equal(accepted.exercises[0].name,"Жим гантелей лёжа");
+  const fallback = await client.parse(text);
+  assert.equal(fallback.mode,"Локальный разбор");
+  assert.deepEqual(fallback.exercises.map(e=>e.name),["Жим лёжа","Подтягивания","Отжимания"]);
+  assert.deepEqual(sent,[text,text]);
+});
+test("GigaChat определяет структуру серии, сервер проверяет опору чисел на цитату", async t => {
+  const root = mkdtempSync(join(tmpdir(),"morph-series-"));
+  t.after(()=>rmSync(root,{recursive:true}));
+  writeFileSync(join(root,".env"),"GIGACHAT_CREDENTIALS=test-only");
+  let sets = [{kg:60,reps:10,count:3},{kg:60,reps:4,count:1}];
+  const client = giga(root,async(url,init)=>{
+    if(String(url).includes("oauth"))return Response.json({access_token:"test",expires_at:Date.now()+3600000});
+    const body = JSON.parse(JSON.parse(String(init?.body)).messages[1].content);
+    const row = {catalogId:1,name:"Жим штанги",evidence:body.fragments[0].text,note:"",sets};
+    const content = JSON.stringify({fragments:[{id:0,question:"",exercises:[row]}]});
+    return Response.json({choices:[{message:{content}}]});
+  });
+  const source = "Жим штанги 60 кг, 3 подхода по 10 и дополнительные 4 повторения";
+  const result = await client.parse(source,undefined,true);
+  assert.equal(result.mode,"GigaChat");
+  assert.deepEqual(result.exercises[0].sets.map(s=>s.reps),[10,10,10,4]);
+  const offline = await giga(root,async()=>{throw Error("offline")}).parse(source);
+  assert.deepEqual(offline.exercises[0].sets.map(s=>s.reps),[10,10,10,4]);
+  const known = "Жим лёжа 60 кг, 3 подхода по 10, последний подход 4 повторения";
+  const changed = await client.parse(known);
+  assert.equal(changed.mode,"GigaChat");
+  assert.deepEqual(changed.exercises[0].sets.map(s=>s.reps),[10,10,10,4]);
+  sets[0].count = 2;
+  const corrected = await client.parse(source);
+  assert.equal(corrected.mode,"GigaChat");
+  assert.deepEqual(corrected.exercises[0].sets.map(s=>s.reps),[10,10,4]);
+  sets = [{kg:60,reps:10,count:1},{kg:60,reps:8,count:1}];
+  const dropped = await client.parse("Жим лёжа 60 кг 10, 10, 8");
+  assert.equal(dropped.mode,"Локальный разбор");
+  assert.deepEqual(dropped.exercises[0].sets.map(s=>s.reps),[10,10,8]);
+  for (const bad of [{kg:90,reps:4,count:1},{kg:60,reps:14,count:1},{kg:60,reps:4,count:2},{kg:60,reps:3,count:1}]) {
+    sets = [{kg:60,reps:10,count:3},bad];
+    const recovered = await client.parse(known);
+    assert.equal(recovered.mode,"Локальный разбор");
+    assert.deepEqual(recovered.exercises[0].sets.map(s=>s.reps),[10,10,4]);
+  }
 });
 test("Команда без названия продолжает последнюю серию", async () => {
   const d = await giga("unused").parse("Тяга вертикального блока — 35 кг 4 по 10. Тяга горизонтального блока 35 кг, 4 по 10. Приседания в Смите 60 кг, 3 подхода. По 8 повторений. Добавь четвёртый подход на 6 повторений.");

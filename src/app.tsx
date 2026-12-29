@@ -1,4 +1,6 @@
+import { useListFade } from "./useListFade";
 import {demoMode} from "./drafts";
+import { GrowingField } from "./GrowingField";
 import { Skeleton, useDelayedLoading } from "./skeleton";
 import { Progress } from "./ProgressView";
 import { HistoryCalendar, type HistoryFilter } from "./HistoryCalendar";
@@ -430,7 +432,7 @@ function ExerciseChoice({
 }) {
   const [value, setValue] = useState(name);
   const [typed, setTyped] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const modal = dialog.current;
@@ -443,6 +445,7 @@ function ExerciseChoice({
       aliases.find(a => a.label === fold(value))?.name ?? value.trim());
   }
   const query = typed ? fold(value) : "";
+  const results = useListFade(query);
   const options = catalog.filter((e) =>
     [e.name, ...e.aliases].some((s) => fold(s).includes(query)) ||
       aliases.some(a => a.name === e.name && a.label.includes(query)),
@@ -470,7 +473,7 @@ function ExerciseChoice({
       }}
     >
       <h3>{name ? "Изменить упражнение" : "Добавить упражнение"}</h3>
-      <input
+      <GrowingField
         ref={field}
         autoFocus
         aria-label="Новое название упражнения"
@@ -482,7 +485,7 @@ function ExerciseChoice({
           setValue(e.target.value);
         }}
       />
-      <div className="choiceList">
+      <div ref={results} className="choiceList exerciseResults">
         {options.map((e) => (
           <button
             type="button"
@@ -646,7 +649,7 @@ function Summary({
                   ))}
                 </span>
               </summary>
-              {e.note && <p>{e.note}</p>}
+              {e.note && <p className="savedComment">{e.note}</p>}
               <small>
                 Повторений · {total(e)}
                 {p
@@ -671,7 +674,7 @@ function Summary({
         <>
           <h3>Заметка</h3>
           {update ? (
-            <textarea
+            <GrowingField multiline
               className="comment"
               aria-label="Заметка к тренировке"
               placeholder="Как прошла тренировка?"
@@ -1267,7 +1270,7 @@ function App() {
             </button>
           )}
           {screen === "editor" ? (
-            <input
+            <GrowingField
               className="workTitle"
               aria-label="Название тренировки"
               maxLength={64}
@@ -1671,7 +1674,7 @@ function App() {
               {(ex.note.trim() || commentIndex === i) && (
                 <label className="exerciseNote">
                   <small>Заметка</small>
-                  <input
+                  <GrowingField multiline
                     className="comment"
                     placeholder="Например: взять хват уже"
                     maxLength={250}
@@ -1900,7 +1903,7 @@ function App() {
             <section className="card">
               <label>
                 <small>Название тренировки</small>
-                <input
+                <GrowingField
                   autoFocus
                   maxLength={64}
                   value={changes.title}
@@ -1912,7 +1915,8 @@ function App() {
               <DurationFields time={changes.time} onChange={(time) => setChanges({...changes, time})} />
               <label>
                 <small>Заметка к тренировке</small>
-                <textarea
+                <GrowingField multiline
+                  className="comment"
                   maxLength={500}
                   placeholder="Как прошла тренировка?"
                   value={changes.comment}
@@ -1938,10 +1942,10 @@ function App() {
       {screen === "settings" && !waiting && (
         <>
           <section className="card diaryMode">
-            <h2>{demoMode ? "Демодневник" : "Личный дневник"}</h2>
-            <small>{demoMode ? "Здесь примеры тренировок за 90 дней. Все изменения останутся в демодневнике." : "Посмотри прогресс на примере трёх месяцев тренировок. Твои записи останутся отдельно."}</small>
+            <h2>{demoMode ? "Личный дневник" : "Демо-дневник"}</h2>
+            <small>{demoMode ? "Вернись к своим тренировкам. Записи демо-дневника останутся отдельно." : "Посмотри прогресс на примере трёх месяцев тренировок. Твои записи останутся отдельно."}</small>
             <button className="primary" onClick={()=>window.location.replace(demoMode ? "/" : "/?demo=1")}>
-              {demoMode ? "Вернуться в личный дневник" : "Открыть демодневник"}
+              {demoMode ? "Перейти на личный дневник" : "Перейти на демо-дневник"}
             </button>
           </section>
           <section className="card">
@@ -2016,7 +2020,7 @@ function App() {
                   const form = new FormData(event.currentTarget);
                   updateAlias(String(form.get("label")), String(form.get("exercise")));
                 }}>
-                  <input name="label" aria-label="Своё название" placeholder="Своё название" required minLength={2} maxLength={80} />
+                  <GrowingField name="label" aria-label="Своё название" placeholder="Своё название" required minLength={2} maxLength={80} />
                   <select name="exercise" aria-label="Упражнение из справочника" required defaultValue="">
                     <option value="" disabled>Выбери упражнение</option>
                     {catalog.map(e => <option key={e.id}>{e.name}</option>)}

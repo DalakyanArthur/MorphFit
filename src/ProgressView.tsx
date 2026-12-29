@@ -1,4 +1,6 @@
+import { useListFade } from "./useListFade";
 import { insightCards } from "./insightCards";
+import { GrowingField } from "./GrowingField";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Sparkles,
@@ -105,6 +107,7 @@ function Picker({
   const ref = useRef<HTMLDivElement>(null);
   const [open, toggle] = useState(false);
   const [query, filter] = useState("");
+  const results = useListFade(open && search ? query : null);
   useEffect(() => {
     if (!open) return;
     const close = (e: PointerEvent) => {
@@ -163,15 +166,17 @@ function Picker({
       {open && (
         <div className="workoutMenu pMenu">
           {search && (
-            <input
+            <GrowingField
               autoFocus
-              type="search"
+              role="searchbox"
+              maxLength={80}
               placeholder="Найти упражнение"
               aria-label="Поиск упражнения"
               value={query}
               onChange={(e) => filter(e.target.value)}
             />
           )}
+          <div ref={search ? results : undefined} className={search ? "exerciseResults" : undefined}>
           {matches.map((n) => (
             <button
               key={n}
@@ -187,6 +192,7 @@ function Picker({
             </button>
           ))}
           {!matches.length && <p>Упражнение не найдено</p>}
+          </div>
         </div>
       )}
     </div>

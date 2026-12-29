@@ -1,5 +1,5 @@
 import { catalogPattern as names, exactName, known } from "../src/catalog";
-import { header, localParse, workoutSchema, type Exercise } from "../src/domain";
+import { blank, header, localParse, workoutSchema, type Exercise } from "../src/domain";
 
 const startsKnown = new RegExp("^(?:" + names + ")(?![а-яё])", "i");
 const boundary = new RegExp(
@@ -12,7 +12,7 @@ function trusted(text: string) {
   const rows = localParse(text);
   return rows.every((e) => known(e.name)) ? rows : [];
 }
-export type Part = { text: string; local: Exercise[] };
+export type Part = { text: string; local: Exercise[]; labelOnly?: boolean };
 
 // ASR punctuation can land between the exercise and its sets. Anchor the
 // interval at a catalog name and require full coverage of the numeric part.
@@ -52,7 +52,36 @@ export function anchoredParts(text: string): Part[] | undefined {
   }
   return parts;
 }
+// A dictated list can end with exercise names alone. Split these before
+// either the series parser or the last-set correction consumes the note.
+const labels = new RegExp("(?<![а-яёa-z])(?:" + names + ")(?![а-яёa-z])", "gi");
+const transition = /(?:^|[\s,.;!])(?:(?:и\s+)?(?:потом|затем|далее|дальше|после этого|следующее упражнение)\s*[:—–-]?\s*|и\s+)?$/i;
+const noteMarker = /последн(?:ий|ем)\s+(?:рабочи[йм]\s+)?подход|заметка|комментарий|тяжело|легко/i;
+const stripJoin = (s: string) => s.replace(transition, "").replace(/[\s,;.!]+$/, "").trim();
+
 export function partition(text: string): Part[] {
+  const hits = [...text.matchAll(labels)];
+  const parts: Part[] = [];
+  let start = 0;
+  for (const [i, hit] of hits.entries()) {
+    const end = hit.index + hit[0].length;
+    const between = text.slice(end, hits[i + 1]?.index);
+    if (stripJoin(between)) continue;
+    const prefix = text.slice(start, hit.index);
+    const before = stripJoin(prefix);
+    if (before && !noteMarker.test(before) && !/\d/.test(before)) continue;
+    if (/(?:^|\s)(?:как|чем|про|вместо|после|перед|не|или|пропустил|отменил|планирую|завтра|хочу|без|на)\s*$/i.test(before)) continue;
+    if (before) parts.push(...partitionSeries(before));
+    parts.push({text: hit[0], labelOnly: true, local: [{...blank(), name: exactName(hit[0])!}]});
+    start = end;
+  }
+  if (!start) return partitionSeries(text);
+  const rest = text.slice(start).replace(/^[\s,.;!]*(?:(?:и|потом|затем|далее|дальше|после этого)\s+)?/i, "");
+  if (rest) parts.push(...partitionSeries(rest));
+  return parts;
+}
+
+function partitionSeries(text: string): Part[] {
   const anchored = anchoredParts(text);
   if (anchored) return anchored;
   const all = trusted(text);

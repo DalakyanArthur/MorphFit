@@ -137,7 +137,9 @@ function userHint(e: unknown) {
     return "Онлайн-разбор не подключён. Проверь доступ в настройках.";
   if (e instanceof Error && ["TimeoutError", "AbortError"].includes(e.name))
     return "Время ожидания истекло. Попробуй ещё раз.";
-  return "Онлайн-разбор недоступен. Проверь подключение или введи упражнение вручную.";
+  if (e instanceof RemoteError || e instanceof TypeError)
+    return "Онлайн-разбор недоступен. Попробуй ещё раз или введи упражнение вручную.";
+  return "Не удалось проверить результат разбора. Попробуй разделить запись на части.";
 }
 function mismatch(source: string) {
   const m = canon(source).match(
@@ -183,18 +185,20 @@ function supportedName(name: string, quote: string) {
     );
   });
 }
-function verifyRoles(source: string, sets: { kg: number; reps: number }[]) {
+function verifyRoles(source: string, sets: { kg: number; reps: number }[], semantic = false) {
   const normalized = source.replace(/[а-я]+/g, (w) =>
     spokenNumbers[w] ? String(spokenNumbers[w]) : w,
   );
   const weights = new Set<number>(),
     reps = new Set<number>();
-  let count = 0,
-    available = 0;
+  const mentions = new Map<number, number>();
+  const repeatBudget = new Map<number, number>();
+  let count = 0, available = 0, groups = 0, unassigned = 0;
   for (const m of normalized.matchAll(/\d+(?:\.\d+)?/g)) {
     const n = Number(m[0]),
       left = normalized.slice(0, m.index),
       right = normalized.slice(m.index! + m[0].length);
+    if (semantic && /^\s*(?:секунд|минут|час|метр|км|балл|%|[-–]?[йя](?![а-я]))/.test(right)) continue;
     if (
       /^\s*(кг|килограмм|кило(?![а-я]))/.test(right) ||
       /(?:вес(?:ом)?|по весу)\s*[:—-]?\s*$/.test(left)
@@ -203,15 +207,40 @@ function verifyRoles(source: string, sets: { kg: number; reps: number }[]) {
     else if (
       !/^\s*(?:повторени[еяй]|раза?)\s+по\s+\d+\s+подход/.test(right) &&
       /^\s*(?:подход|сет|[а-я]+\s+по\s+\d|[хx×*]\s*\d|по\s+\d)/.test(right)
-    )
+    ) {
       count += n;
-    else {
+      groups++;
+      const target = right.match(/^\s*(?:(?:[а-я]+\s+)?по|[хx×*]|(?:подход[а-я]*\s+)?на)\s*(\d+)/);
+      if (target) {
+        const value = Number(target[1]);
+        repeatBudget.set(value, (repeatBudget.get(value) ?? 0) + n - 1);
+      } else unassigned += n - 1;
+    } else {
       reps.add(n);
+      mentions.set(n, (mentions.get(n) ?? 0) + 1);
       available++;
     }
   }
   if (!count && sets.length > Math.max(1, available)) throw Error("count");
-  if (count && count !== sets.length) throw Error("count");
+  if (semantic && count) {
+    // A stated series bounds repeated values, not the entire exercise.
+    // Each distinct follow-up can account for one more set, or correct a set.
+    const extra = Math.max(0, available - groups - unassigned);
+    if (sets.length < count || sets.length > count + extra) throw Error("count");
+  } else if (count && count !== sets.length) throw Error("count");
+  if (semantic) {
+    // Repeated numbers in a dictated list are distinct observations.
+    // Do not collapse "10, 10, 8" to "10, 8" or pad the list with empty sets.
+    const observed = sets.filter(s => s.reps !== -1).length;
+    if (observed < available || (available && observed !== sets.length &&
+        sets.length > Math.max(count, available))) throw Error("reps");
+    for (const [value, occurrences] of mentions) {
+      const copies = unassigned + (repeatBudget.get(value) ?? 0);
+      const used = sets.filter(s => s.reps === value).length;
+      if (used < occurrences || used > occurrences + copies)
+        throw Error("reps");
+    }
+  }
   if (
     sets.some(
       (s) =>
@@ -233,14 +262,7 @@ function expandSets(item: z.infer<typeof chunk>) {
       ...e,
       sets: e.sets.flatMap(({ count, kg, reps }) => {
         if (count < 1 || (total += count) > 20) throw Error("count");
-        if (
-          count > 1 &&
-          !normalizeNumbers(e.evidence)
-            .match(/\d+/g)
-            ?.map(Number)
-            .includes(count)
-        )
-          throw Error("count");
+        // Validate the expanded series, since a correction may split 3 into 2+1.
         return Array.from({ length: count }, () => ({
           kg,
           reps,
@@ -303,7 +325,7 @@ export function checkAnswer(
       .replace(/^[\s,.;!—–-]+/, "");
     current.note = "";
   }
-  if (mismatch(text) && raw.exercises.length) throw Error("count");
+  if (!semantic && mismatch(text) && raw.exercises.length) throw Error("count");
   if (!raw.exercises.length) {
     if (raw.question.trim() && !localParse(text).some((e) => known(e.name)))
       return {
@@ -334,18 +356,11 @@ export function checkAnswer(
       const allowed = voice ? candidates(evidence) : choices;
       if (verified.length > 1 && verified.every((e) => known(e.name)))
         throw Error("coverage");
-      if (verified.length === 1 && known(verified[0].name)) {
-        const e = verified[0];
-        if (
-          JSON.stringify(e.sets.map((s) => [s.kg, s.reps])) !==
-          JSON.stringify(
-            sets.map((s) => [
-              s.kg === -1 ? null : s.kg,
-              s.reps === -1 ? null : s.reps,
-            ]),
-          )
-        )
-          throw Error("numbers");
+      const e = verified.length === 1 ? verified[0] : undefined;
+      const sameSets = e && e.sets.length === sets.length &&
+        e.sets.every((s, i) => (s.kg ?? -1) === sets[i].kg && (s.reps ?? -1) === sets[i].reps);
+      if (e && (semantic ? sameSets : known(e.name))) {
+        if (!sameSets) throw Error("numbers");
         if (!semantic) {
           name = e.name;
           note = e.note;
@@ -360,7 +375,7 @@ export function checkAnswer(
           else if (ambiguousLabel(name) || !supportedName(name, normalized))
             throw Error("name");
         }
-        verifyRoles(normalized, sets);
+        verifyRoles(normalized, sets, semantic);
       }
       const selected = semantic && catalog.find((c) => c.id === catalogId);
       if (semantic) {
@@ -695,8 +710,6 @@ export function giga(root: string, request = fetch) {
             .join(" "),
         };
       };
-      if (reasons.size) return recover();
-
       const { key, model, relay } = settings(root);
       if (!key && !relay)
         return recover(
@@ -765,6 +778,21 @@ export function giga(root: string, request = fetch) {
                 !item.question.trim();
               if (!confirmed && !item.exercises.length)
                 return recover(item.question);
+              // Numeric coverage alone cannot catch a dropped, unfilled exercise.
+              // Match its source span, not the ID or name chosen by GigaChat.
+              if (!confirmed && parts.some(p => p.labelOnly)) {
+                let cursor = 0;
+                for (const part of parts) {
+                  if (!part.labelOnly) continue;
+                  const label = canon(part.text);
+                  const index = item.exercises.findIndex((e, i) =>
+                    i >= cursor && canon(e.evidence).includes(label) &&
+                    !canon(e.note).includes(label) &&
+                    (!/\d/.test(e.evidence) || canon(e.name) === label));
+                  if (index < 0) throw Error("coverage");
+                  cursor = index + 1;
+                }
+              }
               const result = confirmed
                 ? recover()
                 : checkAnswer(
