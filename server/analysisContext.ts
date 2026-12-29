@@ -1,3 +1,4 @@
+export const maxAnalysisFacts = 7;
 import type { Saved } from "../src/domain";
 import { catalog } from "../src/catalog";
 import {
@@ -766,7 +767,7 @@ export function context(
   const ranked = candidates.sort((a, b) => b.score - a.score);
   for (const fill of [false, true])
     for (const c of ranked) {
-      if (Object.keys(facts).length >= 7) break;
+      if (Object.keys(facts).length >= maxAnalysisFacts) break;
       if (
         (!fill && topics.has(c.category)) ||
         (fill && !c.names.length) ||

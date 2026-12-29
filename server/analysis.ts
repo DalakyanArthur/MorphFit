@@ -5,9 +5,13 @@ import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { Saved } from "../src/domain";
 import type { Period } from "../src/progress";
-import { context, type Fact } from "./analysisContext";
+import { context, maxAnalysisFacts, type Fact } from "./analysisContext";
 import { settings, RemoteError, type giga } from "./giga";
 
+export const relayFacts = z.record(
+  z.string().regex(/^f[0-9]+$/).refine(key => Number(key.slice(1)) < maxAnalysisFacts && key === "f" + Number(key.slice(1))),
+  z.object({ text: z.string(), basis: z.string() }),
+);
 export const analysisPrompt = readFileSync("prompts/progress.txt", "utf8").trim();
 const hash = (x: string) => createHash("sha256").update(x).digest("hex");
 const shape = z

@@ -3,7 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { giga, settings, prompt, retryHint, jsonSchema } from "./giga";
-import { analysisPrompt, schema } from "./analysis";
+import { analysisPrompt, schema, relayFacts } from "./analysis";
 
 export function gateway(
   db: DatabaseSync,
@@ -52,10 +52,7 @@ export function gateway(
     if (task !== "check") {
       const data = JSON.parse(input);
       if (analysis)
-        z.record(
-          z.string().regex(/^f[0-4]$/),
-          z.object({ text: z.string(), basis: z.string() }),
-        ).parse(data.facts);
+        relayFacts.parse(data.facts);
       else
         z.array(z.object({ id: z.number().int(), text: z.string() }))
           .min(1)
