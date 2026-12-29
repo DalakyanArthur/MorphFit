@@ -81,7 +81,7 @@ export function repsProblem(
   const value = ex.sets[setIndex]?.reps;
   const label = "Подход " + (setIndex + 1);
   if (value == null && ex.sets.every((s) => s.reps == null))
-    return { title, message: "Введи хотя бы 1 подход." };
+    return { title, message: "Укажи количество повторений." };
   if (value == null)
     return { title, message: label + " — укажи количество повторений." };
   return {

@@ -5,7 +5,7 @@ await cp("public", "dist/web", { recursive: true });
 await build({
   entryPoints: ["src/app.tsx"],
   bundle: true,
-  external: ["/FeatureMono-Regular.ttf", "/finger.svg", "/finger-down.svg"],
+  external: ["/FeatureMono-Regular.ttf", "/HelveticaNeue-*.otf", "/finger.svg", "/finger-down.svg"],
   minify: true,
   jsx: "automatic",
   outfile: "dist/web/app.js",

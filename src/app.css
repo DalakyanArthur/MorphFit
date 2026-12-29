@@ -1,4 +1,34 @@
 @font-face {
+  font-family: "Morph Helvetica Neue";
+  src: url("/HelveticaNeue-Thin.otf") format("opentype");
+  font-weight: 100;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Morph Helvetica Neue";
+  src: url("/HelveticaNeue-Light.otf") format("opentype");
+  font-weight: 300;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Morph Helvetica Neue";
+  src: url("/HelveticaNeue-Roman.otf") format("opentype");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Morph Helvetica Neue";
+  src: url("/HelveticaNeue-Medium.otf") format("opentype");
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Morph Helvetica Neue";
+  src: url("/HelveticaNeue-Bold.otf") format("opentype");
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
   font-family: Feature;
   src: url("/FeatureMono-Regular.ttf");
 }
@@ -6,18 +36,45 @@
   box-sizing: border-box;
 }
 html {
+  --mf-text: #f5f6f8;
+  --mf-muted: #a1a5ad;
+  --mf-done: #65c6a7;
+  --mf-danger: #ff7777;
+  --mf-divider: #ffffff12;
+  --mf-nested: var(--mf-panel);
+  --mf-base: #111214;
+  --mf-outer: #090a0c;
+  --mf-card: #1c1d20;
+  --mf-panel: #27292d;
+  --mf-field: #303238;
+  --mf-line: #43464c;
+  --mf-primary: #5F819D;
+  --mf-accent: color-mix(in srgb, var(--mf-primary) 52%, white);
+  --mf-chart: color-mix(in srgb, var(--mf-primary) 72%, white);
+  --mf-hover: color-mix(in srgb, var(--mf-primary) 88%, var(--mf-base));
+  --mf-tint: color-mix(in srgb, var(--mf-primary) 46%, var(--mf-base));
+  --mf-deep: color-mix(in srgb, var(--mf-primary) 22%, var(--mf-base));
+  --mf-wave: color-mix(in srgb, var(--mf-primary) 76%, var(--mf-base));
+  --mf-pale: color-mix(in srgb, var(--mf-primary) 21%, white);
+  --mf-glow: color-mix(in srgb, var(--mf-primary) 55%, transparent);
+  --mf-halo: color-mix(in srgb, var(--mf-primary) 12%, transparent);
+  --mf-dock: #303238ef;
+  --mf-menu: #1c1d20f5;
+  --mf-inset: color-mix(in srgb, var(--mf-deep) 72%, transparent);
   --radius-card: 32px;
   --radius-panel: 24px;
   --radius-field: 16px;
   --radius-small: 12px;
   --radius-pill: 999px;
-  background: #101112;
+  background: var(--mf-outer, #101112);
   color-scheme: dark;
   font:
-    16px/1.35 "Helvetica Neue",
+    16px/1.35 "Morph Helvetica Neue", "Helvetica Neue",
+    Helvetica,
     Arial,
     sans-serif;
-  color: #f8f8f8;
+  font-weight: 500;
+  color: var(--mf-text, #f8f8f8);
 }
 body,
 h1,
@@ -26,8 +83,14 @@ h3,
 p {
   margin: 0;
 }
+h1, h2, h3, b, strong, th {
+  font-weight: 500;
+}
+.greet h1.greeting {
+  font-weight: 700;
+}
 body {
-  background: radial-gradient(ellipse at 50% 75%, #25313b60, transparent 65%);
+  background: radial-gradient(ellipse at 50% 75%, var(--mf-halo), transparent 65%);
   height: 100dvh;
   display: grid;
   place-items: center;
@@ -66,12 +129,12 @@ body {
     box-shadow: none;
   }
   body {
-    background: #181819;
+    background: var(--mf-base, #181819);
   }
 }
 main {
-  --bg: #181819;
-  --card: #252526;
+  --bg: var(--mf-base, #181819);
+  --card: var(--mf-card, #252526);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -118,12 +181,12 @@ main > * {
   min-width: 0;
 }
 ::selection {
-  background: #94c9eb;
-  color: #101112;
+  background: var(--mf-accent);
+  color: var(--mf-outer, #101112);
 }
 input,
 textarea {
-  caret-color: #a9d8fa;
+  caret-color: var(--mf-accent);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -136,16 +199,7 @@ textarea.growingField {
   overflow-x: hidden;
   resize: none;
 }
-#root button {
-  font-size: 16px;
-  font-weight: 500;
-}
-#root .calDays button span {
-  font-weight: inherit;
-}
-button {
-  touch-action: manipulation;
-}
+
 button,
 summary {
   -webkit-tap-highlight-color: transparent;
@@ -161,6 +215,9 @@ textarea {
   min-width: 0;
 }
 button {
+  font-size: 16px;
+  font-weight: 500;
+  touch-action: manipulation;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -184,7 +241,7 @@ button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 a:focus-visible {
-  outline: 2px solid #a6d9fc;
+  outline: 2px solid var(--mf-accent);
   outline-offset: 2px;
 }
 svg {
@@ -226,7 +283,7 @@ h1 {
 h2 {
   font-size: 23px;
   line-height: 1.2;
-  font-weight: 550;
+  font-weight: 500;
   letter-spacing: -0.6px;
 }
 h3 {
@@ -238,7 +295,7 @@ small,
 a,
 .hint {
   font-size: 14px;
-  color: #b9b9bc;
+  color: var(--mf-muted, #b9b9bc);
 }
 a {
   text-align: center;
@@ -271,8 +328,8 @@ main > .dock {
   height: var(--bar-height);
 }
 nav {
-  background: #1d1d1e;
-  border: 1px solid #444446;
+  background: var(--bg);
+  border: 1px solid var(--mf-line, #444446);
   border-radius: var(--radius-pill);
   padding: 5px;
   box-shadow: 0 8px 18px #0003;
@@ -284,7 +341,7 @@ nav button {
   border-radius: var(--radius-pill);
 }
 nav button[aria-current] {
-  background: linear-gradient(120deg, #383839, #2a2a2c);
+  background: linear-gradient(120deg, var(--mf-field, #383839), var(--mf-field, #2a2a2c));
   color: white;
   flex: 2;
 }
@@ -295,7 +352,7 @@ nav button:hover {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #181819, #29292b);
+  background: linear-gradient(135deg, var(--mf-base, #181819), var(--mf-field, #29292b));
   box-shadow:
     inset 0 0 0 1px #ffffff18,
     0 6px 12px #0002;
@@ -330,7 +387,7 @@ nav button:hover {
   line-height: 1.15;
 }
 .activeWorkout > small {
-  color: #93bada;
+  color: var(--mf-accent);
 }
 .activeWorkout h2 {
   overflow-wrap: anywhere;
@@ -359,7 +416,7 @@ nav button:hover {
 .empty svg,
 .metrics svg,
 .settings .card svg {
-  color: #93bada;
+  color: var(--mf-accent);
 }
 .empty p {
   font-size: 16px;
@@ -372,7 +429,7 @@ nav button:hover {
   margin-top: 6px;
 }
 .metrics > div {
-  background: linear-gradient(136deg, #29292a, #212123);
+  background: linear-gradient(136deg, var(--mf-card, #29292a), var(--mf-panel, #212123));
   padding: 14px 12px;
   border-radius: var(--radius-panel);
   display: grid;
@@ -397,16 +454,12 @@ nav button:hover {
   margin-top: 18px;
 }
 .hero,
+.rec {
+  background: linear-gradient(to top, var(--mf-primary) 25%, color-mix(in srgb, var(--mf-primary) 55%, var(--mf-base)) 55%, color-mix(in srgb, var(--mf-primary) 22%, var(--mf-base)) 80%, color-mix(in srgb, var(--mf-primary) 8%, var(--mf-base)) 100%);
+}
+.hero,
 .rec,
 .paper {
-  background: linear-gradient(
-    180deg,
-    #181819 0%,
-    #1d2024 9%,
-    #34424e 35%,
-    #577792 76%,
-    #6186a2 100%
-  );
   border-radius: var(--radius-card);
 }
 .hero {
@@ -437,7 +490,7 @@ nav button:hover {
   left: 11%;
 }
 .actions .round {
-  background: #19191b;
+  background: var(--mf-base, #19191b);
   box-shadow: 0 0 0 6px var(--bg);
   width: 53px;
   height: 53px;
@@ -445,7 +498,7 @@ nav button:hover {
 .actions .big {
   height: 88px;
   width: 88px;
-  background: linear-gradient(150deg, #8cb4d0, #537d9c 60%, #2d4d69);
+  background: linear-gradient(150deg, var(--mf-chart), var(--mf-primary) 60%, var(--mf-hover));
   box-shadow:
     0 0 0 8px var(--bg),
     inset 0 2px 6px #ffffff22;
@@ -462,7 +515,7 @@ nav button:hover {
 .wave i {
   border-radius: var(--radius-pill);
   width: 2px;
-  background: #d1e7f7;
+  background: var(--mf-pale);
 }
 .hero .wave {
   opacity: 0.54;
@@ -489,7 +542,7 @@ nav button:hover {
   margin-top: 14px;
 }
 .paper {
-  background: linear-gradient(174deg, #24272a 7%, #3b5163 66%, #557995);
+  background: linear-gradient(to top, var(--mf-primary), color-mix(in srgb, var(--mf-primary) 80%, black));
   min-height: 235px;
   margin-bottom: 14px;
   gap: 5px;
@@ -509,7 +562,7 @@ nav button:hover {
   outline: none;
 }
 .paper textarea::placeholder {
-  color: #c8d3db;
+  color: var(--mf-pale);
 }
 .chips {
   display: grid;
@@ -522,7 +575,7 @@ nav button:hover {
   gap: 2px;
   letter-spacing: -0.2px;
   white-space: nowrap;
-  background: #252525;
+  background: var(--mf-card, #252525);
   border-radius: var(--radius-small);
   padding: 10px 5px;
   min-height: 44px;
@@ -539,22 +592,20 @@ nav button:hover {
   width: 100%;
   border-radius: var(--radius-pill);
   min-height: 56px;
-  background: #567993;
+  background: var(--mf-primary);
   color: white;
-  font-size: 17px;
-  font-weight: 500;
 }
 .primary:hover {
-  background: #547691;
+  background: var(--mf-hover);
 }
 .secondary {
-  background: #303032;
+  background: var(--mf-field, #303032);
 }
 .primary.sticky {
   width: auto;
 }
 .tag {
-  color: #a7cef0;
+  color: var(--mf-accent);
 }
 .quote {
   font-size: 15px;
@@ -562,7 +613,7 @@ nav button:hover {
   justify-content: space-between;
   padding: 15px;
   border-radius: var(--radius-field);
-  background: #293846;
+  background: var(--mf-tint);
 }
 .notice,
 .error {
@@ -585,7 +636,7 @@ nav button:hover {
 button.exerciseName {
   justify-content: flex-start;
   text-align: left;
-  color: #b9b9bc;
+  color: var(--mf-muted, #b9b9bc);
 }
 .exercise .row span {
   color: #b4b4b4;
@@ -605,16 +656,19 @@ button.exerciseName {
 }
 .sets span,
 .sets input {
-  background: #252526;
+  background: var(--mf-card, #252526);
   border-radius: var(--radius-pill);
-  border: 1px solid #484849;
+  border: 1px solid var(--mf-line, #484849);
   height: 42px;
   text-align: center;
 }
 .sets span {
   display: grid;
   place-items: center;
-  background: #39393a;
+  background: var(--mf-field, #39393a);
+}
+.sets:not(.checked) input {
+  background: var(--mf-card);
 }
 .sets input::-webkit-inner-spin-button {
   appearance: none;
@@ -626,7 +680,7 @@ button.exerciseName {
   font-size: 13px;
 }
 .comment {
-  background: #323234;
+  background: var(--mf-field, #323234);
   border-radius: var(--radius-field);
   padding: 12px 14px;
   margin-top: 7px;
@@ -652,20 +706,20 @@ button.exerciseName {
   flex-wrap: wrap;
 }
 .numbers span {
-  background: #373739;
+  background: var(--mf-field, #373739);
   border-radius: var(--radius-pill);
   padding: 7px 12px;
   font-size: 15px;
 }
 .compare {
-  border-top: 1px solid #414143;
+  border-top: 1px solid var(--mf-line, #414143);
   padding-top: 10px;
 }
 .compare b {
   color: #98e4bc;
 }
 .danger {
-  color: #ff9790;
+  color: var(--mf-danger, #ff9790);
 }
 .veil,
 .error {
@@ -683,7 +737,7 @@ button.exerciseName {
 }
 .veil > div,
 .error {
-  background: #323235;
+  background: var(--mf-field, #323235);
   border-radius: var(--radius-panel);
   display: flex;
   align-items: center;
@@ -707,7 +761,7 @@ button.exerciseName {
 }
 .problemText strong {
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .error .problemText {
   flex: 1;
@@ -769,7 +823,7 @@ button.exerciseName {
 .live {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  background: #212122;
+  background: var(--mf-panel, #212122);
   border-radius: var(--radius-panel);
   padding: 13px 0;
 }
@@ -780,16 +834,16 @@ button.exerciseName {
 .live small,
 .tiles small {
   display: block;
-  font: 14px Arial;
-  color: #ababaf;
+  font: 14px "Morph Helvetica Neue", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  color: var(--mf-muted, #ababaf);
   margin-top: 3px;
 }
 .live div + div {
-  border-left: 1px solid #383839;
+  border-left: 1px solid var(--mf-divider, var(--mf-field, #383839));
 }
 .exercise {
   scroll-margin-top: 8px;
-  background: #232324;
+  background: var(--mf-card, #232324);
   gap: 9px;
 }
 .bench,
@@ -805,7 +859,7 @@ button.exerciseName {
   gap: 12px;
   font-variant-numeric: tabular-nums;
   padding-bottom: 14px;
-  border-bottom: 1px solid #ffffff14;
+  border-bottom: 1px solid var(--mf-divider, #ffffff14);
 }
 .bench small {
   display: flex;
@@ -828,7 +882,7 @@ button.exerciseName {
 .personalBest.improved svg,
 .checked .toggle,
 .checked input {
-  color: #70c9ac;
+  color: var(--mf-done, #70c9ac);
 }
 .sets {
   grid-template-columns: 52px 1fr 1fr 40px;
@@ -844,8 +898,8 @@ button.exerciseName {
 }
 .checked > span,
 .checked .toggle span {
-  background: #69bda0;
-  border-color: #69bda0;
+  background: var(--mf-done, #69bda0);
+  border-color: var(--mf-done, #69bda0);
   color: #122821;
 }
 .checked input {
@@ -881,18 +935,18 @@ button.exerciseName {
   gap: 12px;
 }
 .aliasForm :is(textarea, select) {
-  color-scheme: dark;
+  color-scheme: inherit;
   min-width: 0;
   width: 100%;
   padding: 12px;
-  background: #323234;
+  background: var(--mf-field, #323234);
   color: white;
   border: none;
   border-radius: var(--radius-field);
   font: inherit;
 }
 .rememberAlias {
-  color: #a4d5fb;
+  color: var(--mf-accent);
   min-height: 44px;
   text-align: left;
   justify-content: flex-start;
@@ -917,12 +971,12 @@ button.exerciseName {
   border-top: 1px solid #ffffff12;
   padding-block: 18px;
   justify-content: flex-start;
-  color: #b9b9bc;
+  color: var(--mf-muted, #b9b9bc);
   background: transparent;
   border-radius: 0;
 }
 .addExercise {
-  background-color: #232324;
+  background-color: var(--mf-card, #232324);
   border: none;
   width: 100%;
   min-height: 52px;
@@ -937,7 +991,7 @@ button.exerciseName {
 .editor > .finish .secondary {
   flex: 1 1 0;
   background: transparent;
-  color: #ff9790;
+  color: var(--mf-danger, #ff9790);
   min-width: max-content;
   gap: 6px;
   padding-inline: 4px;
@@ -948,7 +1002,7 @@ button.exerciseName {
 .dock {
   padding: 6px;
   border-radius: var(--radius-pill);
-  background: #343436ee;
+  background: var(--mf-dock, #343436ee);
   backdrop-filter: blur(16px);
   box-shadow:
     0 6px 22px #1118,
@@ -962,7 +1016,7 @@ button.exerciseName {
   height: 46px;
 }
 .dock .round {
-  background: #567993;
+  background: var(--mf-primary);
   width: 48px;
   height: 48px;
 }
@@ -981,7 +1035,7 @@ button.exerciseName {
 }
 .tiles > div,
 .awards > div {
-  background: #313133;
+  background: var(--mf-nested, var(--mf-field, #313133));
   padding: 14px;
   border-radius: var(--radius-field);
   font: clamp(16px, 4.7cqw, 21px) Feature;
@@ -998,14 +1052,14 @@ button.exerciseName {
   justify-content: space-between;
   opacity: 1;
 }
-#root .tiles button {
+.tiles button {
   font: inherit;
 }
 .awards > div {
   display: grid;
   gap: 8px;
   background: var(--card);
-  font: 17px Arial;
+  font: 17px "Morph Helvetica Neue", "Helvetica Neue", Helvetica, Arial, sans-serif;
 }
 .awards svg {
   color: #edbe6a;
@@ -1024,7 +1078,7 @@ button.exerciseName {
   color: #ddd;
 }
 .results details + details {
-  border-top: 1px solid #ffffff14;
+  border-top: 1px solid var(--mf-divider, #ffffff14);
   padding-top: 12px;
 }
 .results details[open] summary {
@@ -1059,7 +1113,7 @@ button.exerciseName {
   display: flex;
   align-items: center;
   gap: 5px;
-  color: #b9b9bc;
+  color: var(--mf-muted, #b9b9bc);
   list-style: none;
   cursor: pointer;
 }
@@ -1094,7 +1148,7 @@ details[open] > .disclosure svg {
   border: 1px solid #ffffff18;
   border-radius: var(--radius-card);
   padding: 18px;
-  color: #f8f8f8;
+  color: var(--mf-text, #f8f8f8);
 }
 :is(.source dialog, .durationDialog)::backdrop {
   background: #000a;
@@ -1113,7 +1167,7 @@ details[open] > .disclosure svg {
   width: 100%;
   height: min(200px, 28dvh);
   resize: none;
-  background: #19191b;
+  background: var(--mf-base, #19191b);
   padding: 14px;
   border-radius: var(--radius-field);
   font-size: 16px;
@@ -1181,6 +1235,7 @@ nav {
   z-index: 3;
 }
 nav button[aria-current] {
+  white-space: nowrap;
   gap: 7px;
   font-size: 14px;
 }
@@ -1220,8 +1275,9 @@ nav button[aria-current] {
   top: 0;
   z-index: 2;
   background: var(--bg);
-  padding: max(12px, env(safe-area-inset-top)) 0 8px;
-  margin: -10px 0 -8px;
+  padding: max(12px, env(safe-area-inset-top)) 0 12px;
+  margin: 0;
+  box-shadow: 0 8px 0 0 var(--bg);
 }
 .results summary {
   min-height: 44px;
@@ -1236,7 +1292,7 @@ nav button[aria-current] {
 }
 .primary,
 .dock .round {
-  background: #456c8b;
+  background: var(--mf-primary);
 }
 @container (max-width:365px) {
   .chips {
@@ -1261,7 +1317,10 @@ nav button[aria-current] {
   header strong {
     font-size: 17px;
   }
+  nav { gap: 2px; }
   nav button[aria-current] {
+    gap: 4px;
+    flex: 2.6;
     font-size: 13px;
   }
   .sets {
@@ -1273,7 +1332,7 @@ nav button[aria-current] {
 }
 input::placeholder,
 textarea::placeholder {
-  color: #aaaab1;
+  color: var(--mf-muted, #aaaab1);
   opacity: 1;
 }
 .paper textarea {
@@ -1325,7 +1384,7 @@ nav,
   right: 0;
   top: calc(100% + 6px);
   width: min(248px, 85vw);
-  background: #1d1e20f5;
+  background: var(--mf-menu, #1d1e20f5);
   backdrop-filter: blur(20px);
   border: 1px solid #ffffff24;
   border-radius: var(--radius-panel);
@@ -1341,8 +1400,8 @@ nav,
   font-size: 16px;
 }
 .workoutMenu .danger {
-  border-top: 1px solid #ffffff16;
-  color: #ff706c;
+  border-top: 1px solid var(--mf-divider, #ffffff16);
+  color: var(--mf-danger, #ff706c);
 }
 .exerciseMore {
   width: 44px;
@@ -1372,8 +1431,8 @@ nav,
   width: min(370px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
   padding: 18px;
-  background: #28282a;
-  color: #f8f8f8;
+  background: var(--mf-card, #28282a);
+  color: var(--mf-text, #f8f8f8);
   border: 1px solid #ffffff30;
   border-radius: var(--radius-card);
   box-shadow: 0 16px 48px #0009, 0 0 0 1px #0005;
@@ -1386,12 +1445,12 @@ nav,
   margin: 0;
 }
 .exerciseChoice textarea {
-  background: #323234;
+  background: var(--mf-field, #323234);
   padding: 12px;
   border-radius: var(--radius-field);
   font-size: 16px;
 }
-#root .exerciseResults button {
+.exerciseResults button {
   font-weight: 400;
 }
 .exerciseResults {
@@ -1417,7 +1476,7 @@ nav,
   border-top: 1px solid #ffffff12;
 }
 .choiceList button[aria-pressed="true"] {
-  color: #a5d1ef;
+  color: var(--mf-accent);
 }
 .exerciseChoice .row button {
   min-height: 46px;
@@ -1436,7 +1495,7 @@ nav,
 .editWorkout input,
 .editWorkout textarea {
   width: 100%;
-  background: #323234;
+  background: var(--mf-field, #323234);
   border-radius: var(--radius-field);
   padding: 12px 14px;
   min-height: 48px;
@@ -1474,8 +1533,8 @@ nav,
   justify-self: start;
   border-radius: var(--radius-pill);
   padding: 5px 10px;
-  color: #b7dfff;
-  background: #25435c;
+  color: var(--mf-accent);
+  background: var(--mf-tint);
   font-size: 13px;
 }
 .diaryMode .primary {

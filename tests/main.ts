@@ -1345,7 +1345,7 @@ test("Ошибки подходов показывают место и дейс�
   };
   assert.deepEqual(repsProblem(ex, 2, 0), {
     title: "Упражнение 3",
-    message: "Введи хотя бы 1 подход.",
+    message: "Укажи количество повторений.",
   });
   assert.match(
     repsProblem({ ...ex, sets: [{ kg: null, reps: 5 }, ...ex.sets] }, 2, 1)

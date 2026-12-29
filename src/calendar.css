@@ -26,14 +26,14 @@
 }
 .calHead small {
   display: block;
-  color: #a6c8e1;
+  color: var(--mf-accent);
   font-size: 13px;
   margin-top: 3px;
 }
 .calToday,
 .clearDate {
   font-size: 14px;
-  color: #afd7f5;
+  color: var(--mf-accent);
   min-height: 44px;
 }
 .calArrows {
@@ -68,7 +68,7 @@
 }
 .calWeek {
   font-size: 13px;
-  color: #b6b6ba;
+  color: var(--mf-muted, #b6b6ba);
   line-height: 30px;
 }
 .calDays button {
@@ -76,7 +76,7 @@
   font:
     15px Arial,
     sans-serif;
-  color: #bfbfc3;
+  color: var(--mf-muted, #bfbfc3);
   border-radius: var(--radius-field);
 }
 .calDays span {
@@ -88,7 +88,7 @@
   position: relative;
 }
 .calDays .trained span {
-  background: #5e819e;
+  background: var(--mf-primary);
   color: white;
   font-weight: 600;
 }
@@ -102,11 +102,11 @@
   background: currentColor;
 }
 .calDays [aria-current]:not(.trained) {
-  color: #a7d6fa;
+  color: var(--mf-accent);
 }
 .calDays [aria-pressed="true"] span {
-  background: #d0e8fa;
-  color: #172939;
+  background: var(--mf-pale);
+  color: var(--mf-base);
   box-shadow: 0 2px 8px #0002;
   font-weight: 600;
 }

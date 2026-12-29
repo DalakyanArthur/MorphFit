@@ -655,10 +655,7 @@ function Summary({
         </dialog>
       )}
       <section className="card overview">
-        <div className="row">
-          <small>Силовая тренировка</small>
-          {!update && <small>{fmt(w.day)}</small>}
-        </div>
+        <small>{fmt(w.day)}</small>
         <h2>{w.title}</h2>
         <div className="tiles">
           <div>
@@ -1327,7 +1324,7 @@ function App() {
       {screen === "home" ? (
         <header className="greet">
           <img src="/morph-fit.svg" alt="Morph Fit" />
-          <h1>{demoMode ? "Демодневник" : greeting + "!"}</h1>
+          <h1 className={demoMode ? undefined : "greeting"}>{demoMode ? "Демодневник" : greeting + "!"}</h1>
         </header>
       ) : (
         <header>

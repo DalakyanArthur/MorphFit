@@ -43,7 +43,7 @@
 }
 .sk-paper {
   min-height: 235px;
-  background: linear-gradient(165deg, #24272a, #344654);
+  background: linear-gradient(165deg, var(--mf-panel), var(--mf-tint));
 }
 .sk-paper span:first-child {
   margin: 8px 0 20px;
@@ -75,9 +75,9 @@
   background: linear-gradient(
     105deg,
     transparent 10%,
-    #d1e8fa0c 30%,
-    #e0f2ff24 50%,
-    #d1e8fa0c 70%,
+    color-mix(in srgb, var(--mf-accent) 5%, transparent) 30%,
+    color-mix(in srgb, var(--mf-accent) 14%, transparent) 50%,
+    color-mix(in srgb, var(--mf-accent) 5%, transparent) 70%,
     transparent 90%
   );
   transform: translateX(-100%);
