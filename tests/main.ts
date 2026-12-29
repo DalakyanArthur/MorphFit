@@ -64,6 +64,16 @@ test("1ПМ учитывает диапазон повторов и исключ
     oneRepMax: null,
   });
 });
+test("Диктовка с пропущенными кг, повторами и планом на следующий раз", async () => {
+  const draft = await giga("unused", async () => { throw Error("offline"); }).parse(
+    "Жим лёжа 70 кг 3 подхода по 8. Последний подход дался тяжело. Тяга верхнего блока 45 кг на 10, 50 на 8 и 55 на 6. Бабочка 3 подхода по 12. И ещё жим гантелей, 8 кг в одну руку. В следующий раз попробовать взять вес побольше.", undefined, true);
+  assert.equal(draft.message, "");
+  assert.equal(draft.exercises.length, 4);
+  assert.deepEqual(draft.exercises[1].sets.map(s => [s.kg,s.reps]), [[45,10],[50,8],[55,6]]);
+  assert.equal(draft.exercises[3].sets[0].kg, 8);
+  assert.equal(draft.exercises[3].sets[0].reps, null);
+  assert.match(draft.exercises[3].note, /вес побольше/);
+});
 test("Карточки примеров разбираются локально по одной и вместе", async () => {
   let calls = 0;
   const client = giga("unused", async () => {
@@ -1626,8 +1636,8 @@ test("Модель получает всю заметку и список, пр�
   assert.equal(accepted.mode,"GigaChat");
   assert.equal(accepted.exercises[0].name,"Жим гантелей лёжа");
   const fallback = await client.parse(text);
-  assert.equal(fallback.mode,"Локальный разбор");
-  assert.deepEqual(fallback.exercises.map(e=>e.name),["Жим лёжа","Подтягивания","Отжимания"]);
+  assert.equal(fallback.mode,"GigaChat + локальный разбор");
+  assert.deepEqual(fallback.exercises.map(e=>e.name),["Жим гантелей лёжа","Подтягивания","Отжимания"]);
   assert.deepEqual(sent,[text,text]);
 });
 test("GigaChat определяет структуру серии, сервер проверяет опору чисел на цитату", async t => {
@@ -1666,6 +1676,32 @@ test("GigaChat определяет структуру серии, сервер 
     assert.equal(recovered.mode,"Локальный разбор");
     assert.deepEqual(recovered.exercises[0].sets.map(s=>s.reps),[10,10,4]);
   }
+});
+test("Приоритет модели для веса без единиц и отдельное восстановление карточки", async t => {
+  const root = mkdtempSync(join(tmpdir(),"morph-mixed-"));
+  t.after(() => rmSync(root,{recursive:true}));
+  writeFileSync(join(root,".env"),"GIGACHAT_CREDENTIALS=test-only");
+  const first = "Жим лёжа 60 кг 3 по 8";
+  const second = "Присед 80 кг 2 по 6";
+  const client = giga(root,async url => {
+    if(String(url).includes("oauth")) return Response.json({access_token:"test",expires_at:Date.now()+3600000});
+    const exercises = [
+      {catalogId:1,name:"Жим лёжа",note:"",evidence:first,sets:[{kg:60,reps:8,count:3}]},
+      {catalogId:0,name:"Присед",note:"",evidence:second,sets:[{kg:999,reps:6,count:2}]},
+    ];
+    const content = JSON.stringify({fragments:[{id:0,question:"",exercises}]});
+    return Response.json({choices:[{message:{content}}]});
+  });
+  const mixed = await client.parse(first+". "+second);
+  assert.equal(mixed.metrics?.remote,1);
+  assert.equal(mixed.exercises.length,2);
+  assert.equal(mixed.exercises[1].sets[0].kg,80);
+  const evidence = "Тяга 45 кг на 10, затем 50 на 8 и 55 на 6";
+  const sets = [{kg:45,reps:10},{kg:50,reps:8},{kg:55,reps:6}];
+  const data = {title:"", question:"", exercises:[{name:"Тяга",note:"",evidence,sets}]};
+  assert.equal(checkAnswer(data,evidence,[],true,true).exercises[0].sets.length,3);
+  sets[1].kg = 51;
+  assert.throws(() => checkAnswer(data,evidence,[],true,true));
 });
 test("Команда без названия продолжает последнюю серию", async () => {
   const d = await giga("unused").parse("Тяга вертикального блока — 35 кг 4 по 10. Тяга горизонтального блока 35 кг, 4 по 10. Приседания в Смите 60 кг, 3 подхода. По 8 повторений. Добавь четвёртый подход на 6 повторений.");
