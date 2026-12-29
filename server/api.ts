@@ -348,7 +348,7 @@ export function createApp(root: string, port = 4318) {
           if (!patch.success)
             return reply
               .code(422)
-              .send({ error: "Проверь название, длительность и комментарий." });
+              .send({ error: "Проверь название, длительность и заметку." });
           const row = db
             .prepare("SELECT payload FROM workouts WHERE id=?")
             .get(id);
