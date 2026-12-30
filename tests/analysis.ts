@@ -10,6 +10,18 @@ import { giga } from "../server/giga";
 import type { Saved } from "../src/domain";
 
 const end = "2026-03-10";
+test("Сохраняем вывод с цифрами и совет модели без подстановки готовых советов", () => {
+  const facts = { f0: { ...context(sample(), "Неделя", end).input.facts.f0, text: "Рабочий вес вырос с 35 до 50 кг." } };
+  const row = { title: "Тяга блока", explanation: "В тяге рабочий вес вырос с 35 до 50 кг.",
+    recommendation: "Попробуй сохранить темп движения при новом весе.", refs: ["F0"] };
+  const [card] = validate({ insights: [row] }, facts);
+  assert.equal(card.explanation, row.explanation);
+  assert.equal(card.recommendation, row.recommendation);
+  assert.ok(!validate(reply, facts)[0].recommendation);
+  assert.ok(!validate({ insights: [{ ...row, recommendation: "Добавь 15 кг." }] }, facts)[0].recommendation);
+  for (const explanation of ["Вес вырос до 80 кг.", "Вес снизился с 50 до 35 кг."])
+    assert.throws(() => validate({ insights: [{ ...row, explanation }] }, facts));
+});
 const sample = (): Saved[] =>
   ["10", "08", "06", "04"].map((day, i) => ({
     id: "private" + day,
@@ -109,6 +121,19 @@ test("Валидация привязывает вывод к источнику
   }
   assert.throws(() => validate({ insights: [] }, facts));
 });
+test("GigaChat: F0–F3 сохраняют четыре объяснения, регистр не обходит проверку ссылок", () => {
+  const fact = context(sample(), "Неделя", end).input.facts.f0;
+  const facts = Object.fromEntries(Array.from({ length: 4 }, (_, i) => ["f" + i, fact]));
+  const insights = ["Первый", "Второй", "Третий", "Четвёртый"].map((title, i) => ({
+    title, explanation: title + " вывод по данным дневника.", refs: [" F" + i + " "],
+  }));
+  const result = validate({ insights: [...insights, {
+    title: "Дубликат", explanation: "Повторная ссылка на тот же факт.", refs: ["f0"],
+  }] }, facts);
+  assert.deepEqual(result.map(c => c.explanation), insights.map(c => c.explanation));
+  assert.deepEqual(result.map(c => c.refs), [["f0"], ["f1"], ["f2"], ["f3"]]);
+  assert.throws(() => validate({ insights: [{ ...insights[0], refs: ["F99"] }] }, facts));
+});
 test("Локальная проверка, параллельная генерация, повтор, перезапуск, новый период и изоляция", async (t) => {
   const { request, calls, db, root, client, items, configure } = setup(t);
   assert.equal((await request("a", false)).result, null);
@@ -189,13 +214,13 @@ test("Непроверенный ответ повторяем один раз, 
   assert.ok(fallback.localCards.every(card => !card.explanation && card.evidence.length));
   assert.equal(calls.length, 4);
 });
-test("Карточки обеих попыток GigaChat идут перед локальными расчётами", async t => {
+test("Карточки обеих попыток GigaChat сохраняются без локальных дополнений", async t => {
   const { items, errors, request, calls } = setup(t);
   for (const w of items) w.exercises.push({...w.exercises[0], name:"Жим ногами"});
   errors.push(0, 201);
   const cards = (await request()).result!.insights;
   assert.equal(calls.length, 2);
-  assert.deepEqual(cards.slice(0,2).map(c=>c.refs), [["f0"],["f1"]]);
+  assert.deepEqual(cards.map(c=>c.refs), [["f0"],["f1"]]);
   assert.ok(cards.slice(0,2).every(c=>c.explanation));
   errors.push(0, 503);
   assert.equal((await request("b")).result!.insights[0].explanation, reply.insights[0].explanation);
@@ -387,8 +412,7 @@ test("Демо: числовые факты для подтягиваний — 
   ]}, facts);
   assert.deepEqual(model.slice(0,2).map(i => i.title), ["Прогресс в жиме", "Ноги лидируют"]);
   assert.equal(model[0].finding, facts.f3.text);
-  assert.equal(model[2].explanation, "");
-  assert.equal(model[2].title, facts.f1.heading);
+  assert.equal(model.length, 2);
   assert.ok(
     Object.keys(context(items, "Месяц", demoEnd).input.facts).length >= 4,
   );
@@ -396,8 +420,7 @@ test("Демо: числовые факты для подтягиваний — 
     reply,
     context(items, "3 месяца", demoEnd).input.facts,
   );
-  assert.equal(completed.length, 4);
-  assert.equal(new Set(completed.map((v) => v.finding)).size, 4);
+  assert.equal(completed.length, 1);
   assert.equal(completed.filter((v) => v.explanation).length, 1);
   assert.match(
     list.find((v) => v.text.includes("Подтягивания"))!.text,
