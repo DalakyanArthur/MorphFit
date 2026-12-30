@@ -29,7 +29,7 @@ const shape = z
   .strict();
 export const schema = z.toJSONSchema(shape, { target: "draft-7" });
 delete schema.$schema;
-const version = hash(analysisPrompt + JSON.stringify(schema));
+const version = hash("ai-first-v2" + analysisPrompt + JSON.stringify(schema));
 // Model selects evidence and writes the interpretation. Only the server supplies
 // quantities, category, direction and confidence.
 function presentation(f: Fact, title: string) {
@@ -37,12 +37,12 @@ function presentation(f: Fact, title: string) {
   const body = f.heading && title.includes(f.heading) && f.text.startsWith(prefix) ? f.text.slice(prefix.length) : f.text;
   return { title, finding: body[0].toUpperCase() + body.slice(1) };
 }
-export function validate(data: unknown, facts: Record<string, Fact>) {
-  const rows = z.object({ insights: z.array(z.unknown()).max(12) }).parse(data);
+const responseRows = z.object({ insights: z.array(z.unknown()).max(12) });
+function modelCards(rows: unknown[], facts: Record<string, Fact>) {
   const seen = new Set<string>();
   const accepted = [];
-  for (const raw of rows.insights) {
-    const row = shape.shape.insights.element.safeParse(raw);
+  for (const raw of rows) {
+    const row = shape.shape.insights.element.strip().safeParse(raw);
     if (!row.success) continue;
     const refs = [...new Set(row.data.refs)];
     if (
@@ -62,7 +62,7 @@ export function validate(data: unknown, facts: Record<string, Fact>) {
       title.length > 80 ||
       explanation.length < 12 ||
       explanation.length > 250 ||
-      keys.some((k) => !k || seen.has(k)) ||
+      keys.some((k) => !k) || seen.has(keys[1]) ||
       /\d|https?:|диагноз|перетрен|травм|заболеван|рекомендую|сравни[ т]|благодаря|вызва|привело|из-за|обусловлен|причин|гарантир|обеспечива|улучшай|молодец/i.test(
         text,
       )
@@ -74,7 +74,7 @@ export function validate(data: unknown, facts: Record<string, Fact>) {
       ? "высокая"
       : "умеренная";
     accepted.push({
-      ...presentation(primary, title),
+      ...presentation(primary, seen.has(keys[0]) ? primary.heading || primary.category : title),
       explanation,
       refs,
       category: primary.category,
@@ -87,7 +87,10 @@ export function validate(data: unknown, facts: Record<string, Fact>) {
     [...refs, ...keys].forEach((k) => seen.add(k));
     if (accepted.length === 5) break;
   }
-  if (!accepted.length) throw Error("evidence");
+  return accepted;
+}
+function completeCards(accepted: ReturnType<typeof modelCards>, facts: Record<string, Fact>) {
+  const seen = new Set(accepted.flatMap(card => card.refs));
   for (const [id, f] of Object.entries(facts)) {
     if (accepted.length >= 4) break;
     if (seen.has(id)) continue;
@@ -102,6 +105,11 @@ export function validate(data: unknown, facts: Record<string, Fact>) {
     });
   }
   return accepted;
+}
+export function validate(data: unknown, facts: Record<string, Fact>) {
+  const cards = modelCards(responseRows.parse(data).insights, facts);
+  if (!cards.length) throw Error("evidence");
+  return completeCards(cards, facts);
 }
 export function analysis(
   db: DatabaseSync,
@@ -240,8 +248,9 @@ export function analysis(
           { target: "draft-7" },
         );
         delete constrained.$schema;
-        const ask = () =>
-          ai.analyze(
+        const candidates: unknown[] = [];
+        const ask = async () => {
+          const answer = await ai.analyze(
             config,
             analysisPrompt,
             text,
@@ -249,38 +258,58 @@ export function analysis(
             deadline,
             () => calls++,
           );
-        let answer;
+          const tokens = z
+            .object({
+              prompt_tokens: z.int().nonnegative().optional(),
+              completion_tokens: z.int().nonnegative().optional(),
+              total_tokens: z.int().nonnegative().optional(),
+            })
+            .safeParse(answer.usage);
+          if (tokens.success) {
+            const totals = usage ? JSON.parse(usage) : {};
+            for (const [k, v] of Object.entries(tokens.data))
+              if (v !== undefined) totals[k] = (totals[k] ?? 0) + v;
+            usage = JSON.stringify(totals);
+          }
+          status = "format";
+          const parsed = responseRows.parse(JSON.parse(
+              answer.choices[0].message.content
+                .trim()
+                .replace(/^```(?:json)?\s*|\s*```$/gi, ""),
+            ));
+          candidates.push(...parsed.insights);
+          const cards = modelCards(candidates, input.facts);
+          if (!cards.length) throw Error("evidence");
+          return cards;
+        };
+        let insights;
         try {
-          answer = await ask();
+          insights = await ask();
         } catch (e) {
+          const transient =
+            e instanceof RemoteError && [502, 503, 504].includes(e.status);
+          const wait = transient ? Math.max(e.wait, 500) : 0;
           if (
             !limits.retries ||
-            !(e instanceof RemoteError) ||
-            ![502, 503, 504].includes(e.status) ||
-            Date.now() + Math.max(e.wait, 500) + 2000 >= deadline
+            (!transient && status !== "format") ||
+            Date.now() + wait + 2000 >= deadline
           )
             throw e;
           retries++;
-          await new Promise((done) => setTimeout(done, Math.max(e.wait, 500)));
-          answer = await ask();
+          if (wait) await new Promise((done) => setTimeout(done, wait));
+          status = "error";
+          insights = await ask();
         }
-        const tokens = z
-          .object({
-            prompt_tokens: z.int().nonnegative().optional(),
-            completion_tokens: z.int().nonnegative().optional(),
-            total_tokens: z.int().nonnegative().optional(),
-          })
-          .safeParse(answer.usage);
-        if (tokens.success) usage = JSON.stringify(tokens.data);
-        status = "format";
-        const insights = validate(
-          JSON.parse(
-            answer.choices[0].message.content
-              .trim()
-              .replace(/^```(?:json)?\s*|\s*```$/gi, ""),
-          ),
-          input.facts,
-        );
+        if (!retries && limits.retries && Date.now() + 2000 < deadline &&
+            insights.length < Math.min(4, Object.keys(input.facts).length)) {
+          retries++;
+          try {
+            insights = await ask();
+          } catch {
+            // A failed supplement must not discard the first verified cards.
+          }
+        }
+        completeCards(insights, input.facts);
         status = "storage";
         const created = new Date().toISOString();
         db.prepare(
@@ -299,7 +328,13 @@ export function analysis(
           usage,
         );
         status = "ready";
-        const latest = context(read(uid), period, end, limits.exercises, limits.chars);
+        const latest = context(
+          read(uid),
+          period,
+          end,
+          limits.exercises,
+          limits.chars,
+        );
         return {
           ...base,
           days: latest.days,
@@ -320,10 +355,9 @@ export function analysis(
           return {
             ...base,
             error:
-              "Показываем проверенные закономерности из дневника без интерпретации модели.",
-            localFacts: Object.values(input.facts)
-              .slice(0, 5)
-              .map((f) => f.text),
+              base.result ? "Не удалось проверить новый ответ GigaChat. Сохранён прошлый анализ." :
+              "Не удалось проверить ответ GigaChat. Показываем расчёты дневника.",
+            localCards: completeCards([], input.facts),
           };
         }
         if (status === "storage")
