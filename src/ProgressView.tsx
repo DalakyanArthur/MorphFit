@@ -579,6 +579,7 @@ function AnalysisCard({
     };
   }, [items, period, range.end]);
   const result = state?.result;
+  const cards = result?.insights ?? state?.localCards ?? [];
   const warning = failed || state?.limited || state?.error;
   const message = failed
     ? "Не удалось получить анализ. Проверь подключение."
@@ -613,15 +614,15 @@ function AnalysisCard({
         </div>
       )}
       {state?.stale && <strong>Данные изменились · прошлый анализ</strong>}
-      {result ? (
+      {cards.length > 0 ? (
         <>
-          <small>
+          {result && <small>
             Анализ от {date(result.created.slice(0, 10), true)}
             {state?.stale && " за " + interval(result.start, result.end)}
-          </small>
-          {insightCards(result.insights).slice(0, expanded ? undefined : 1).map((v, i) => (
+          </small>}
+          {insightCards(cards).slice(0, expanded ? undefined : 1).map((v, i) => (
             <article key={i}>
-              <div className="insightTopic">{v.explanation ? v.topic : "По данным дневника"}<span>{i+1} / {result.insights.length}</span></div>
+              <div className="insightTopic">{v.explanation ? v.topic : "По данным дневника"}<span>{i+1} / {cards.length}</span></div>
               <h3>{v.title}</h3>
               <p>{v.finding}</p>
               {v.explanation && <div className="insightStep">
@@ -639,9 +640,9 @@ function AnalysisCard({
               </details>
             </article>
           ))}
-          {result.insights.length > 1 && (
+          {cards.length > 1 && (
             <button className="aiMore" aria-expanded={expanded} onClick={() => expand(!expanded)}>
-              {expanded ? "Свернуть" : "Все выводы · " + result.insights.length}
+              {expanded ? "Свернуть" : "Все выводы · " + cards.length}
               <ChevronDown size={16} />
             </button>
           )}
@@ -667,7 +668,6 @@ function AnalysisCard({
           </div>
         </div>
       ) : <small role="status">{message}</small>)}
-      {!busy && !failed && state?.localFacts?.map(line => <p key={line}>{line}</p>)}
       {failed ? (
         <button className="secondary" onClick={() => load()}>
           Проверить ещё раз

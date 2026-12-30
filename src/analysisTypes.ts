@@ -18,7 +18,7 @@ export type AnalysisState = {
   limited?: boolean;
   external?: boolean;
   error?: string;
-  localFacts?: string[];
+  localCards?: AnalysisInsight[];
   result: null | {
     created: string;
     start: string;
