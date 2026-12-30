@@ -4,6 +4,7 @@ export type AnalysisInsight = {
   finding:string;
   title: string;
   explanation: string;
+  recommendation?: string;
   type: string;
   refs: string[];
   evidence: string[];

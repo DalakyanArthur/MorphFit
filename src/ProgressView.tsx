@@ -624,20 +624,22 @@ function AnalysisCard({
             <article key={i}>
               <div className="insightTopic">{v.explanation ? v.topic : "По данным дневника"}<span>{i+1} / {cards.length}</span></div>
               <h3>{v.title}</h3>
-              <p>{v.finding}</p>
-              {v.explanation && <div className="insightStep">
-                <strong>Что это значит</strong>
-                <p>{v.explanation}</p>
+              <p>{v.explanation || v.finding}</p>
+              {v.recommendation && <div className="insightStep">
+                <strong>Следующий шаг</strong>
+                <p>{v.recommendation}</p>
               </div>}
-              <details className="pHow">
-                <summary>
-                  На чём основан вывод <ChevronDown size={14} />
-                </summary>
-                <p>Достоверность: {v.confidence}. {v.type === "связь" && "Совпадение не доказывает причину."}</p>
-                {v.evidence.map((line) => (
-                  <p key={line}>{line}</p>
-                ))}
-              </details>
+              <div className="pHow">
+                {v.explanation && <>
+                  <strong>Чем подтверждено</strong>
+                  <p>{v.finding}</p>
+                </>}
+                <details>
+                  <summary>Как считали <ChevronDown size={14} /></summary>
+                  {v.type === "связь" && <p>Совпадение не доказывает причину.</p>}
+                  {v.evidence.map((line) => <p key={line}>{line}</p>)}
+                </details>
+              </div>
             </article>
           ))}
           {cards.length > 1 && (
