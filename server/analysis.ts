@@ -21,6 +21,7 @@ const shape = z
         .object({
           title: z.string(),
           explanation: z.string(),
+          recommendation: z.string(),
           refs: z.array(z.string()),
         })
         .strict(),
@@ -29,22 +30,46 @@ const shape = z
   .strict();
 export const schema = z.toJSONSchema(shape, { target: "draft-7" });
 delete schema.$schema;
-const version = hash("ai-first-v2" + analysisPrompt + JSON.stringify(schema));
-// Model selects evidence and writes the interpretation. Only the server supplies
-// quantities, category, direction and confidence.
+const version = hash("model-only-v4" + analysisPrompt + JSON.stringify(schema));
+// The server keeps the original measurements for the evidence panel.
 function presentation(f: Fact, title: string) {
   const prefix = f.heading + ": ";
   const body = f.heading && title.includes(f.heading) && f.text.startsWith(prefix) ? f.text.slice(prefix.length) : f.text;
   return { title, finding: body[0].toUpperCase() + body.slice(1) };
 }
 const responseRows = z.object({ insights: z.array(z.unknown()).max(12) });
+// Older relays return only the explanation. Keep their verified cards usable.
+const replyCard = shape.shape.insights.element.strip().extend({
+  recommendation: z.string().catch(""),
+});
+function validTip(value: string, explanation: string) {
+  const tip = value.trim();
+  return tip.length >= 10 && tip.length <= 220 && tip !== explanation &&
+    !/\d|https?:|диагноз|перетрен|травм|заболеван|гарантир|до отказа/i.test(tip)
+    ? tip : "";
+}
+function quantities(text: string) {
+  return Array.from(text.matchAll(/[−-]?\d+(?:[.,]\d+)?(?:\s*%)?/g),
+    m => m[0].replace(",", ".").replace("−", "-").replace(/\s/g, ""));
+}
+function grounded(text: string, fact: Fact) {
+  const source = quantities(fact.text);
+  let start = 0;
+  for (const value of quantities(text)) {
+    const index = source.indexOf(value, start);
+    if (index < 0) return false;
+    start = index + 1;
+  }
+  return true;
+}
 function modelCards(rows: unknown[], facts: Record<string, Fact>) {
   const seen = new Set<string>();
   const accepted = [];
   for (const raw of rows) {
-    const row = shape.shape.insights.element.strip().safeParse(raw);
+    const row = replyCard.safeParse(raw);
     if (!row.success) continue;
-    const refs = [...new Set(row.data.refs)];
+    // GigaChat sometimes capitalizes fact IDs. Canonicalize before lookup and deduplication.
+    const refs = [...new Set(row.data.refs.map(id => id.trim().toLowerCase()))];
     if (
       !refs.length ||
       refs.length > 1 ||
@@ -63,7 +88,8 @@ function modelCards(rows: unknown[], facts: Record<string, Fact>) {
       explanation.length < 12 ||
       explanation.length > 250 ||
       keys.some((k) => !k) || seen.has(keys[1]) ||
-      /\d|https?:|диагноз|перетрен|травм|заболеван|рекомендую|сравни[ т]|благодаря|вызва|привело|из-за|обусловлен|причин|гарантир|обеспечива|улучшай|молодец/i.test(
+      /\d/.test(title) || !grounded(explanation, facts[refs[0]]) ||
+      /https?:|диагноз|перетрен|травм|заболеван|рекомендую|сравни[ т]|благодаря|вызва|привело|из-за|обусловлен|причин|гарантир|обеспечива|улучшай|молодец/i.test(
         text,
       )
     )
@@ -74,8 +100,10 @@ function modelCards(rows: unknown[], facts: Record<string, Fact>) {
       ? "высокая"
       : "умеренная";
     accepted.push({
-      ...presentation(primary, seen.has(keys[0]) ? primary.heading || primary.category : title),
+      title,
+      finding: primary.text,
       explanation,
+      recommendation: validTip(row.data.recommendation, explanation),
       refs,
       category: primary.category,
       type: selected.some((f) => f.signal === "связь")
@@ -89,27 +117,22 @@ function modelCards(rows: unknown[], facts: Record<string, Fact>) {
   }
   return accepted;
 }
-function completeCards(accepted: ReturnType<typeof modelCards>, facts: Record<string, Fact>) {
-  const seen = new Set(accepted.flatMap(card => card.refs));
-  for (const [id, f] of Object.entries(facts)) {
-    if (accepted.length >= 4) break;
-    if (seen.has(id)) continue;
-    accepted.push({
+function localCards(facts: Record<string, Fact>): AnalysisState["localCards"] {
+  return Object.entries(facts).slice(0, 4).map(([id, f]) => ({
       ...presentation(f, f.heading || f.category),
       explanation: "",
+      recommendation: "",
       refs: [id],
       category: f.category,
       type: f.signal,
       confidence: f.confidence,
       evidence: [f.basis],
-    });
-  }
-  return accepted;
+  }));
 }
 export function validate(data: unknown, facts: Record<string, Fact>) {
   const cards = modelCards(responseRows.parse(data).insights, facts);
   if (!cards.length) throw Error("evidence");
-  return completeCards(cards, facts);
+  return cards;
 }
 export function analysis(
   db: DatabaseSync,
@@ -309,7 +332,6 @@ export function analysis(
             // A failed supplement must not discard the first verified cards.
           }
         }
-        completeCards(insights, input.facts);
         status = "storage";
         const created = new Date().toISOString();
         db.prepare(
@@ -357,7 +379,7 @@ export function analysis(
             error:
               base.result ? "Не удалось проверить новый ответ GigaChat. Сохранён прошлый анализ." :
               "Не удалось проверить ответ GigaChat. Показываем расчёты дневника.",
-            localCards: completeCards([], input.facts),
+            localCards: localCards(input.facts),
           };
         }
         if (status === "storage")
