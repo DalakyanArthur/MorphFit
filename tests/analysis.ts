@@ -64,7 +64,11 @@ function setup(t: TestContext, env = "") {
     const body = JSON.parse(String(init?.body));
     calls.push(body.messages[1].content);
     const code = errors.shift();
+    if (code === 201) return Response.json({choices:[{message:{content:JSON.stringify({
+      insights:[{...reply.insights[0], refs:["f1"], explanation:"Повторы сохранились при большем весе."}]
+    })}}]});
     if (code === 408) throw new DOMException("timeout", "TimeoutError");
+    if (code === 200) return Response.json({choices:[{message:{content:'{"insights":[]}'}}]});
     if (code) return new Response("", { status: code });
     return Response.json({
       usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 },
@@ -173,6 +177,28 @@ test("Размер контекста и недостаток наблюдени
   items.splice(1);
   assert.equal((await request()).enough, false);
   assert.equal(calls.length, 0);
+});
+test("Непроверенный ответ повторяем один раз, затем показываем данные дневника", async t => {
+  const { errors, calls, request } = setup(t);
+  errors.push(200);
+  assert.ok((await request()).result);
+  assert.equal(calls.length, 2);
+  errors.push(200, 200);
+  const fallback = await request("b");
+  assert.ok(fallback.localCards?.length);
+  assert.ok(fallback.localCards.every(card => !card.explanation && card.evidence.length));
+  assert.equal(calls.length, 4);
+});
+test("Карточки обеих попыток GigaChat идут перед локальными расчётами", async t => {
+  const { items, errors, request, calls } = setup(t);
+  for (const w of items) w.exercises.push({...w.exercises[0], name:"Жим ногами"});
+  errors.push(0, 201);
+  const cards = (await request()).result!.insights;
+  assert.equal(calls.length, 2);
+  assert.deepEqual(cards.slice(0,2).map(c=>c.refs), [["f0"],["f1"]]);
+  assert.ok(cards.slice(0,2).every(c=>c.explanation));
+  errors.push(0, 503);
+  assert.equal((await request("b")).result!.insights[0].explanation, reply.insights[0].explanation);
 });
 test("После 503 допустим один повтор, расходы фиксируются", async (t) => {
   const { errors, calls, request, db } = setup(t);
